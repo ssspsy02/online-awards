@@ -1,0 +1,17 @@
+{
+  "name": "온라인 시상식 무대 · ONLINE AWARDS",
+  "short_name": "온라인 시상식",
+  "description": "레드카펫 입장 · 시상식 무대와 관객석 · 웰컴 드링크 바 · 웰컴 기프트 데스크 · 포토월 · 축하 방명록 · VIP 초대권 · 무료 실시간 온라인",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#120d24",
+  "theme_color": "#120d24",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

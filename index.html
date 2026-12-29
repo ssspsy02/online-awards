@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="royal">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>온라인 시상식 무대 · ONLINE AWARDS</title>
+  <meta name="description" content="온라인 시상식 무대 — 레드카펫 입장, 시상식 무대와 관객석, 웰컴 드링크 바, 웰컴 기프트 데스크, 포토월, 축하 방명록, VIP 초대권까지 함께 즐기는 도트 시상식 웹앱">
+  <meta name="theme-color" content="#141026">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="온라인 시상식">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <!-- v1.1 · 버전 쿼리(?v=1.1)로 HTML·JS·CSS 버전 엇갈림 방지 -->
+  <link rel="stylesheet" href="./styles.css?v=1.1">
+  <script src="./firebase-config.js?v=1.1" defer></script>
+  <script src="./i18n.js?v=1.1" defer></script>
+  <script src="./online.js?v=1.1" defer></script>
+  <script src="./app.js?v=1.1" defer></script>
+</head>
+<body class="awards-protect">
+
+  <!-- ══════════ 1. 입장 로비 (첫 화면) ══════════ -->
+  <section id="screen-lobby" class="screen lobby" aria-label="시상식 입장 로비">
+    <canvas id="lobbyCanvas" aria-hidden="true"></canvas>
+    <div class="lobby-top">
+      <button id="lobbyThemeBtn" class="hud-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🎨</span></button>
+      <button id="lobbyLangBtn" class="hud-btn" type="button" aria-label="언어 바꾸기" title="언어 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🌐</span></button>
+    </div>
+    <div id="lobbyInner" class="lobby-inner">
+      <p class="lobby-eyebrow" data-i18n="lobby.eyebrow">AWARDS NIGHT · ONLINE</p>
+      <h1 id="lobbyTitle" class="lobby-title">2026 연말시상식</h1>
+      <p id="lobbySubtitle" class="lobby-sub">올해도 함께해 줘서 고마워요</p>
+      <div class="lobby-themes" id="lobbyThemes" role="group" aria-label="테마 선택" data-i18n-aria="lobby.themeGroup">
+        <button class="theme-choice" type="button" data-theme-choice="royal"><span aria-hidden="true">✨</span> <span data-i18n="theme.royal">로열 골드</span></button>
+        <button class="theme-choice" type="button" data-theme-choice="velvet"><span aria-hidden="true">🍷</span> <span data-i18n="theme.velvet">벨벳 버건디</span></button>
+        <button class="theme-choice" type="button" data-theme-choice="midnight"><span aria-hidden="true">🌌</span> <span data-i18n="theme.midnight">미드나잇 블루</span></button>
+      </div>
+      <button id="enterBtn" class="btn btn-primary btn-big" type="button">🎟️ <span data-i18n="lobby.enter">시상식 입장하기</span></button>
+      <p class="lobby-hint" data-i18n="lobby.hint">레드카펫을 따라 무대와 관객석으로 들어와 보세요</p>
+    </div>
+    <footer class="lobby-credits">
+      <p><span data-i18n="credit.charLabel">Character</span>: <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-nekonin" target="_blank" rel="noopener noreferrer">ぴぽや (Pipoya)</a> · PIPOYA FREE RPG Character Sprites NEKONIN</p>
+      <p><span data-i18n="credit.fontLabel">Font</span>: <a href="https://quiple.dev/galmuri" target="_blank" rel="noopener noreferrer">Galmuri</a> (갈무리) · © quiple</p>
+    </footer>
+  </section>
+
+  <!-- ══════════ 2. 시상식 무대 & 관객석 (메인 맵) ══════════ -->
+  <section id="screen-map" class="screen map hidden" aria-label="시상식 무대와 관객석">
+    <canvas id="mapCanvas" aria-label="시상식 무대 지도 — 드래그하거나 탭해서 이동하고, 물건을 눌러 이용하세요"></canvas>
+
+    <header class="hud-top">
+      <div class="hud-title-chip">
+        <span class="hud-title-line"><i class="hud-live-dot" aria-hidden="true"></i><span id="hudTitle">2026 연말시상식</span></span>
+        <span class="hud-now" id="hudNow">🏆 올해의 주인공 상</span>
+      </div>
+      <div class="hud-btns">
+        <button id="themeBtn" class="hud-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🎨</span></button>
+        <button id="langBtn" class="hud-btn" type="button" aria-label="언어 바꾸기" title="언어 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🌐</span></button>
+        <button id="onlineBtn" class="hud-btn" type="button" aria-label="실시간 온라인 · 함께 즐기기" title="실시간 온라인 · 함께 즐기기" aria-haspopup="dialog"><span aria-hidden="true">👥</span><span id="onlineBadge" class="hud-badge hidden" aria-hidden="true"></span></button>
+        <button id="ticketBtn" class="hud-btn" type="button" aria-label="VIP 초대권" title="VIP 초대권"><span aria-hidden="true">🎟️</span></button>
+        <button id="adminBtn" class="hud-btn" type="button" aria-label="주최자 관리" title="주최자 관리"><span aria-hidden="true">⚙️</span></button>
+      </div>
+    </header>
+
+    <div id="ctxWrap" class="ctx-wrap hidden">
+      <button id="ctxBtn" class="ctx-btn" type="button"></button>
+    </div>
+
+    <div id="drinkDock" class="drink-dock hidden" aria-live="off">
+      <canvas id="drinkDockIcon" width="36" height="44" aria-hidden="true"></canvas>
+      <div class="drink-dock-info">
+        <span class="drink-dock-name" id="drinkDockName">—</span>
+        <span class="drink-dock-bar"><i id="drinkDockFill"></i></span>
+      </div>
+      <span class="drink-dock-pct" id="drinkDockPct">100%</span>
+      <button id="sipBtn" class="mini-btn" type="button" data-i18n="drink.sip">한 모금</button>
+      <button id="reorderBtn" class="mini-btn ghost" type="button" data-i18n="drink.reorder">다시 주문</button>
+    </div>
+
+    <div class="hud-bottom">
+      <form id="chatForm" class="chat-form" autocomplete="off">
+        <input id="chatInput" type="text" maxlength="80" placeholder="말풍선 보내기…" data-i18n-ph="chat.ph" aria-label="말풍선 입력">
+        <button type="submit" class="chat-send" id="chatSend"><span data-i18n="chat.send">말하기</span></button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ══════════ 테마 · 언어 팝업 ══════════ -->
+  <div id="themePop" class="pop hidden" role="menu" aria-label="테마 선택">
+    <p class="pop-title" id="themePopTitle" data-i18n="pop.themeTitle">🎨 테마 선택</p>
+    <div class="pop-list" id="themePopList"></div>
+  </div>
+  <div id="langPop" class="pop lang-pop hidden" role="menu" aria-label="언어 선택">
+    <p class="pop-title" id="langPopTitle" data-i18n="pop.langTitle">🌐 언어 선택</p>
+    <div class="pop-list" id="langPopList"></div>
+  </div>
+
+  <!-- ══════════ 토스트 ══════════ -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- ══════════ 모달 ══════════ -->
+  <div id="modalRoot" class="modal-root hidden" aria-hidden="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div id="modalPanel" class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></div>
+  </div>
+
+  <noscript>
+    <p class="noscript">이 시상식은 JavaScript가 필요합니다. 브라우저에서 JavaScript를 켜 주세요.</p>
+  </noscript>
+</body>
+</html>
