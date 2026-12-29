@@ -1,14 +1,31 @@
-# 🏆 온라인 시상식 무대 (`online-awards`) v2.2
+# 🏆 온라인 시상식 무대 (`online-awards`) v2.3
 
 레드카펫 입장 로비 → **시상식 무대 & 관객석** 탑다운 도트 맵에서 함께 즐기는 독립 웹앱(PWA)입니다.
 기존 `saengka-online`(생카)과 같은 방식이지만 **카페가 무대·관객석으로 바뀐** 별도 앱이며,
 기존 프로젝트 파일은 하나도 수정하지 않았습니다. (읽기·에셋 복사만 함)
 **굿즈·럭키드로우는 넣지 않았습니다.** (방문객 티켓 = 🎟️ VIP 초대권, 웰컴 기프트, 웰컴 드링크만)
 
-- 버전: **v2.2**
+- 버전: **v2.3**
 - 라이브: https://ssspsy02.github.io/online-awards/ (GitHub 공개 저장소 `ssspsy02/online-awards`, GitHub Pages `main` / 루트)
-- 코드 버전 쿼리: `?v=2.2` (HTML·JS·CSS 버전 엇갈림 방지)
-- 서비스 워커 캐시: `online-awards-awards-v5` (`sw.js` `CACHE_VERSION = 'awards-v5'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+- 코드 버전 쿼리: `?v=2.3` (HTML·JS·CSS 버전 엇갈림 방지)
+- 서비스 워커 캐시: `online-awards-awards-v6` (`sw.js` `CACHE_VERSION = 'awards-v6'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+
+### v2.3 변경 사항 (2026-12-30)
+
+사용자 요청(`[#19398]`): *"좋은데 다른 테마는 그냥 없애버리자. 그리고 이 사이트 들어가자마자 브금(+제어버튼) 나오는게 더 좋을거같아."*
+
+1. **🎨 기본(로열 골드 · 레드·골드) 테마 단일 고정 — 다른 테마 제거**
+   - 로비의 테마 선택 칩 3개(`#lobbyThemes` · `.theme-choice`)와 상단 HUD·로비의 `🎨` 테마 버튼(`#themeBtn` · `#lobbyThemeBtn`), 테마 선택 팝업(`#themePop`)을 **모두 제거**했습니다. 상단 HUD 버튼이 하나 줄어(8→7개) 여백이 더 시원해졌습니다.
+   - 기존 저장값 `awards_v1_theme` 에 무엇이 들어 있든(`'velvet'` · `'midnight'` · `'blue'` · 빈값), 백업 JSON의 `theme`, 외부에서 넘어온 `remoteMeta.theme`, `Awards.setTheme('...')` 호출까지 **전부 무시하고 항상 기본 테마(`royal`)로만 렌더**합니다. `html[data-theme]` 는 항상 `royal` · `:root` 기본 변수도 로열 골드와 동일하게 묶어 안전 처리(콘솔 에러 0).
+   - 타 테마 CSS 변수(`velvet` · `midnight`) · Canvas 팔레트 2종 · `.lobby-themes`/`.theme-choice` 스타일 · 4개 언어의 테마 i18n 키(`lobby.themeGroup` · `theme.*` · `pop.themeTitle` · `hud.theme`)를 정리했습니다. **기본 로열 골드 변수·스타일·`PALETTES.royal` 은 100% 보존**(값 변경 0).
+2. **🎵 로비(첫 화면)부터 내장 BGM 자동 재생 시도 + 로비 제어 버튼**
+   - 사이트에 들어가 **로비 단계에서 바로** `bgmAudio.play()` 를 시도합니다(`builtinBgmBoot()` · `awards_v1_bgm` ON일 때만 · `loop=true` · 볼륨 `0.28` · `assets/bgm.m4a`).
+     - 브라우저가 자동재생을 허용하면 로비가 뜨자마자 바로 흘러나오고(`--autoplay-policy=no-user-gesture-required` 환경에서 확인),
+     - 모바일·데스크톱 정책으로 차단(`NotAllowedError`)되면 **콘솔 에러 0건**으로 조용히 대기(`blocked++`, `needGesture=true`, `unavailable=false`)하다가 **로비의 `🎵 BGM` 버튼 · 화면(캔버스) · `🎟️ 시상식 입장하기` 버튼의 첫 터치 1번에 즉시 재생**됩니다(pointerdown/touchstart/keydown/click 첫 제스처 훅 + 1회 재시도 가드).
+     - 사용자가 `awards_v1_bgm=false` 로 꺼 둔 기기에서는 부팅 시 재생을 시도하지 않으며, 새로고침·터치가 있어도 자동 재생하지 않습니다(기기별 독립 음소거).
+   - **로비 `🎵 BGM` 제어 버튼**(`#lobbyBgmBtn` · 로비 우상단 `🌐` 왼쪽 · 알약형 라벨 `🎵 BGM` + 상태 점): ON/OFF 토글, 재생 중엔 점이 초록빛으로 맥박침(`bgm-playing` · `data-bgm-playing=1` · `aria-pressed`). 맵 상단 HUD `🎵` 버튼과 **같은 `awards_v1_bgm` 상태를 공유**해 어느 쪽을 눌러도 두 버튼의 표시가 즉시 함께 바뀝니다. 로비 버튼도 `pointerdown` 제스처 훅에서 제외해 "첫 클릭 = 재생 시작, 다음 클릭 = OFF" 로 동작합니다.
+   - v2.2 기능은 그대로 보존: YouTube 열림 시 자동 `pause()` → 닫힘 시 복귀, `assets/drumroll.mp3` 두구두구, 기본 스크린 = 행사 정보 메인, 유튜브 미니 플레이어 생카 스타일 `186×105`, `Soon's BGM` 출처 표기.
+3. **버전**: `index.html` `?v=2.3` (5태그) · `app.js` `VERSION = '2.3'` · `sw.js` `CACHE_VERSION = 'awards-v6'` · `exports/online-awards.zip` 재생성 + `.sha256` 갱신.
 
 ### v2.2 변경 사항 (2026-12-30)
 
@@ -114,8 +131,8 @@ python3 -m http.server 8080
 ### 2-1. 입장 로비 (첫 화면)
 - 극장/시상식 입구 분위기의 **도트 아치 · 벨벳 커튼 · 반짝이는 전구 · 레드카펫 · 골드 로프** (Canvas 코드로 직접 그림, 애니메이션)
 - 기본 제목 `2026 연말시상식`, 부제 `올해도 함께해 줘서 고마워요`, 입장 버튼 `🎟️ 시상식 입장하기`
-- **테마 3종**: `✨ 로열 골드`(기본) · `🍷 벨벳 버건디` · `🌌 미드나잇 블루` — 로비 버튼 + 우상단 `🎨`
-- 우상단 `🌐` 언어: 한국어(기본) / English / 日本語 / 中文 — **UI 라벨만 번역**하고 행사 제목·수상 부문·방명록·닉네임 등 사용자 입력 문구는 원문 그대로 보존
+- **기본(로열 골드 · 레드·골드) 테마 단일 고정** (v2.3 — 다른 테마·`🎨` 버튼·테마 선택 UI 없음)
+- 우상단 **`🎵 BGM` 버튼**(v2.3 — ON/OFF 토글 + 재생 중 초록 점 · 맵 HUD `🎵` 과 상태 공유) · `🌐` 언어: 한국어(기본) / English / 日本語 / 中文 — **UI 라벨만 번역**하고 행사 제목·수상 부문·방명록·닉네임 등 사용자 입력 문구는 원문 그대로 보존
 - 하단 출처 표기: `ぴぽや (Pipoya)` · `Galmuri` · `BGM: Soon's BGM (길순의 방송BGM) — 시상식 BGM (방송용/저작권 없는 BGM)` (https://youtu.be/Zg9N0aG4MNc) 링크 포함
 
 ### 2-2. 메인 맵 — 시상식 무대 & 관객석 (Canvas, 월드 960×1280)
@@ -149,7 +166,7 @@ python3 -m http.server 8080
 - **공식 저장 버튼은 정상 동작**: 티켓 PNG · 포토월 PNG · (허용 시) 웰컴 기프트 원본 이미지 · JSON 백업
 
 ### 2-6. 테마 · 언어
-- 테마 3종은 CSS 변수(`html[data-theme]`) + Canvas 팔레트(`PALETTES`)를 함께 바꿔 로비·무대·의자·카펫·컨페티 색까지 즉시 전환
+- **테마는 기본(로열 골드 · 레드·골드) 단일 고정** (v2.3): CSS 변수(`html[data-theme='royal']` / `:root`)와 Canvas 팔레트(`PALETTES.royal`) 하나만 사용. 예전 `awards_v1_theme` 저장값·백업·외부 값은 무시
 - 번역은 `i18n.js` 의 UI 라벨 × 4개 언어. 사용자 데이터는 번역하지 않음
 
 ---
@@ -197,7 +214,8 @@ python3 -m http.server 8080
 | `awards_v1_meta` | 행사 정보 · 시상 부문 · 현재 부문 · 웰컴 기프트 · **무대 스크린(`screen`) · MC 명단(`mcUids`)** |
 | `awards_v1_profile` | 아바타 id · 닉네임 · 좌석 번호(`ticketSeat`) |
 | `awards_v1_guestbook` | 축하 방명록(최대 150개) |
-| `awards_v1_theme` / `awards_v1_lang` / `awards_v1_joy` | 테마 · 언어 · 조이스틱 토글 |
+| `awards_v1_theme` / `awards_v1_lang` / `awards_v1_joy` | (테마 — v2.3부터 무시·항상 기본 테마 고정) · 언어 · 조이스틱 토글 |
+| `awards_v1_bgm` / `awards_v1_sfx` | 내장 BGM ON/OFF(기본 ON · 끄면 새로고침에도 자동 재생 안 함 · 기기별 독립) · 🔊 효과음 ON/OFF(기본 ON) |
 | `awards_v1_gift_claimed` | 웰컴 기프트 수령 여부 |
 
 - IndexedDB `awards-v1` → 저장소 `kv` → `gift_image` · `slides`(이미지 슬라이드 백업, localStorage 용량 초과 대비). 실패해도 무시하고 계속 동작
@@ -212,13 +230,13 @@ python3 -m http.server 8080
 ```
 exports/online-awards/
 ├── index.html            로비 · 맵 HUD · 하단 도크(감정표현·던지기·채팅) · 조이스틱 · 채팅 패널 · 무대 보기 오버레이 · 모달 루트
-├── styles.css            테마 CSS 변수 · 레이아웃 · 신규 UI(조이스틱/채팅/무대 보기/무대 스크린 관리) · 반응형(390~1280)
+├── styles.css            기본(로열 골드) 테마 CSS 변수 단일 · 레이아웃 · 로비 🎵 BGM 버튼 · 신규 UI(조이스틱/채팅/무대 보기/무대 스크린 관리) · 반응형(390~1280)
 ├── i18n.js               UI 라벨 번역 ko/en/ja/zh
 ├── app.js                로비/맵 Canvas 렌더 · 이동·충돌·좌석 · 드링크/기프트/포토월/방명록/티켓/관리 · 감정표현·던지기·수상 소감·채팅·MC·상 건네기·무대 보기 · 온라인 훅
 ├── online.js             실시간 온라인 (awards/{roomCode} · Firestore · presence/meta/guestbook/chat/fx/slide)
 ├── firebase-config.js    saengka-online 과 동일한 공개 Firebase 설정 (window.AWARDS_FIREBASE_CONFIG)
 ├── firestore.rules       통합 보안 규칙 (v1.0과 동일 · 변경 없음)
-├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3, cache awards-v5 · bgm.m4a 미가로채기)
+├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3, cache awards-v6 · bgm.m4a 미가로채기)
 ├── manifest.json         PWA 매니페스트
 ├── icon-192.png / icon-512.png / apple-touch-icon.png
 └── assets/
@@ -293,6 +311,24 @@ Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×102
 
 ---
 
+## 10. 검증 결과 (v2.3 · 로컬 + 라이브)
+
+Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×1024 · 1280×800)에서 페이지 콘솔 error/warning/pageerror/4xx/5xx 0건**(외부 임베드 요청은 테스트에서 스텁 처리).
+
+| 스위트 | 내용 | 결과 |
+|---|---|---|
+| v2.3 신규 (`test_v23.py`) | **390·768·1280** — 기본 테마 단일 고정(로비·HUD·관리 5탭에 `🎨`/테마 UI 0 · `#lobbyThemes`/`.theme-choice`/`#themePop` 없음 · `html[data-theme]=royal` · body bg `#120d24`) · 구버전 저장값 시드(`theme=velvet/midnight/blue/빈값` + `meta.theme:'blue'` + `remoteMeta.theme:'midnight'`)에서도 기본 테마 고정·콘솔 0·맵 팔레트 정상 · `Awards.setTheme('midnight'/'velvet'/'blue')` 무시 · **로비 진입 즉시 `bgmAudio.play()` 시도**(제스처 전 play 스파이 ≥1 · `bootAttempted` · `lastReason=boot`) · 차단(NotAllowedError) 시 `blocked≥1`·`errors=0`·`unavailable=false`·콘솔 0으로 대기 · **로비 🎵 BGM 버튼**(라벨 `🎵 BGM` + 상태 점 · 2버튼만 · 뷰포트 내부 · 🌐/로비 콘텐츠/크레딧 겹침 0 · 가로 넘침 0) · 로비 🎵 첫 터치 1번에 재생(`plays`↑ · `currentTime>0.25` · 219.939s · 초록 점 `bgm-playing`/`data-bgm-playing=1`) · 로비 🎵 OFF/ON 토글·`awards_v1_bgm` 저장·새로고침 OFF 유지(부팅 재생 시도 0)·다시 켜기 · 🔊 SFX 독립 · 맵 HUD 7버튼(`themeBtn` 없음)·겹침 0·로비↔HUD 상태 양방향 동기화 · 관리 데이터 탭 BGM 크레딧 유지 · v2.2 회귀(기본 스크린=행사 정보 메인·두구두구 실제 드럼롤 MP3 5.948s·186×105 미니 플레이어 `elementFromPoint`=iframe·무대 보기/🎬 영상 창/미니 바 YouTube 중 pause → 닫힘 시 복귀·Soon's BGM 크레딧) · **정책 차단(게이트) 후 첫 터치 1번에 재생**: 로비 화면(캔버스) 터치 · `🎟️ 입장` 버튼 터치(아바타 모달 상태에서 이미 재생) · **자동재생 허용 브라우저(`--autoplay-policy=no-user-gesture-required`)**: 제스처 0으로 로비에서 바로 재생(`gestureSeen=false` · `blocked=0`)·로비 🎵 로 OFF/ON·맵에서도 계속 재생 | **158 PASS / 0 FAIL** |
+| 코어 회귀 ×3뷰포트 (`test_core_v23.py`) | 390·768·1280 — v2.0·v2.1·v2.2 전체 기능 회귀(언어·조이스틱·감정표현·던지기·채팅·관리 5탭·무대 스크린 5종·드링크·기프트·방명록·티켓·포토월·상 건네기·저장 방지·가로 넘침 0) · 테마 전환 기대값 1건은 v2.3 "`🎨` 없음 · royal 고정" 으로 갱신 | **271 PASS / 0 FAIL** |
+| 견고성 (`test_robust_v23.py`) | localStorage 차단·indexedDB 없음·모든 모달/패널 390 뷰포트 내부·SW 캐시 `awards-v6` `?v=2.3`·오프라인 새로고침·오프라인에서 BGM 스트리밍 요청 0(대기) | **38 PASS / 0 FAIL** |
+| 온라인 2인 회귀 (`test_online_v23.py`) | PC 1280×800 호스트 ↔ 모바일 390×844 게스트(기기 시계 −120초 · Firebase 모킹) — v2.0~v2.2 온라인 기능 전체 회귀 | **90 PASS / 0 FAIL** |
+| **라이브 (GitHub Pages)** (`live_verify_v23.py`) | 390·768·1280 — HTTP 200·`version 2.3`·`?v=2.3` 5태그·로드된 js/css 전부 `?v=2.3`·라이브 `assets/bgm.m4a` 200(3,558,037 B)·`assets/drumroll.mp3` 200(144,220 B)·`sw.js` `awards-v6`·SW 캐시 `online-awards-awards-v6` 만 존재(`?v=2.3` 에셋 · bgm.m4a 미캐시 · `awards-v5` 삭제)·로비 `🎨`/테마 UI 없음·`data-theme=royal`·`🎵 BGM` 버튼(겹침 0)·Soon's BGM 크레딧·**로비 진입 즉시 `play()` 시도**(제스처 전 스파이 ≥1 · `lastReason=boot`)·차단 시 콘솔 0으로 대기→로비 🎵 첫 터치 1번에 재생(219.939s)·OFF/ON 저장·새로고침 OFF 유지·맵 HUD 7버튼(🎨 없음)·겹침 0·상태 동기화·YouTube 미니창 186×105·YouTube 중 pause→닫힘 시 복귀·콘솔 0 (미디어 스트리밍 초기 Range 요청 중단에 따른 `bgm.m4a net::ERR_ABORTED` 1건은 브라우저 정상 동작으로 페이지 콘솔 에러 아님) | **78 PASS / 0 FAIL** |
+
+**v2.3 합계: 로컬 557 PASS / 0 FAIL + 라이브 78 PASS / 0 FAIL.**
+
+스크린샷(`downloads/online-awards-v2-3-shots/`): `v2.3_lobby_bgm_390.png`(라이브 로비 — 우상단 `🎵 BGM` 버튼 재생 중 초록 점 · 테마 선택 UI 없음) · `v2.3_map_hud_no_theme_390.png`(라이브 맵 — HUD `🎨` 제거 후 7버튼) · `v2.3_local_lobby_bgm_390.png` · `v2.3_local_map_hud_390.png`(로컬 동일).
+
+---
+
 ### 버그 재현 증거 (v1.1 · `repro_v11.py`)
 
 같은 모의 브로커에서 **v1.1(직전 커밋) 소스**로 재현한 결과:
@@ -306,6 +342,7 @@ Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×102
 
 ## 8. 범위 메모
 
+- **v2.3 (2026-12-30)**: 기본(로열 골드 · 레드·골드) 테마 단일 고정 — `🎨` 테마 버튼·테마 선택 UI 제거, 예전 저장값·외부 값 무시, 타 테마 CSS/i18n 정리 · 로비(첫 화면) 진입 즉시 내장 BGM 재생 시도(자동재생 허용 시 바로 · `NotAllowedError` 차단 시 콘솔 0으로 대기 → 로비 `🎵 BGM` 버튼/화면/`입장` 버튼 첫 터치 1번에 재생) · 로비 `🎵 BGM` 제어 버튼(ON/OFF + 재생 중 표시 · 맵 HUD `🎵` 과 `awards_v1_bgm` 공유 · 기기별 독립). `?v=2.3` · `CACHE_VERSION='awards-v6'` · `VERSION='2.3'`. `firestore.rules` 무변경. 무료(0원)만 사용.
 - **v2.2 (2026-12-30)**: 내장 BGM(`assets/bgm.m4a` · 반복재생 · 🎵 토글 · YouTube 연동 pause/복귀 · 출처 표기) · 🥁 두구두구 실제 드럼롤 MP3(`assets/drumroll.mp3` · 실패 시 합성 폴백) · 기본 스크린 = 행사 정보 메인 화면(`meta.screenMode` · 온라인 동기화 · 상 이름·후보·수상자 미표시) · 유튜브 미니 플레이어 생카 스타일 개편(큰 16:9 iframe + 1줄 컨트롤 바 · 접기 가시 pip). `?v=2.2` · `CACHE_VERSION='awards-v5'` · `VERSION='2.2'`. `firestore.rules` 무변경(`meta.screenMode` 는 기존 `keys.meta` 안). 무료(0원)만 사용.
 - **v2.1 (2026-12-30)**: Web Audio 합성 효과음 13종 + 🔊/🔇 토글 · 수상 결과 스크린 고정 · 두구두구 발표(후보·순서 변경) · 🎛️ 스크린 조작 패널 · 무대 보기 플로팅 감정표현 배지 · YouTube 하단 잘림 수정 + 🎬 영상 창/↗ 유튜브에서 열기 + 미니 BGM 바 · 연단 뒤 통로 Y-sort · 드링크 0% 컵 제거 · 수상 소감 버튼 제거 · '게스트' 닉네임 깜빡임 수정. `?v=2.1` · `CACHE_VERSION='awards-v4'` · `VERSION='2.1'`.
 - **v2.0 (2026-12-30)**: 위 6대 업그레이드 + 모바일 상대 안 보임 버그 근본 수정. `?v=2.0` · `CACHE_VERSION='awards-v3'` · `VERSION='2.0'`. 무료(0원)만 사용. 기존 `saengka-online`/`myroom-coop-pwa` 파일·저장소·Firebase 규칙은 수정하지 않았습니다.
