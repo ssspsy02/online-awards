@@ -83,6 +83,8 @@
     presenceSeen: {},
     assets: {},
     myPresence: null,
+    myNick: '',                 /* v2.1 — 내 마지막 유효 닉네임 (빈값·GUEST로 덮어쓰기 방지) */
+    nickCache: {},              /* v2.1 — uid별 마지막 유효 닉네임 */
     lastPos: null,
     lastSentPresenceKey: '',
     lastPresenceSentAt: 0,
@@ -158,11 +160,12 @@
     var out = [];
     list.forEach(function (m) {
       if (!m || typeof m !== 'object' || !m.id || !m.text) return;
+      var nk = resolveNick(String(m.uid || ''), m.nick);
       out.push({
         id: String(m.id).slice(0, 64),
         kind: ['say', 'speech', 'award'].indexOf(m.kind) >= 0 ? m.kind : 'say',
         uid: String(m.uid || '').slice(0, 64),
-        nick: String(m.nick || '손님').slice(0, 16),
+        nick: (nk || String(m.nick || '손님')).slice(0, 16),
         avatar: String(m.avatar || 'nekonin001').slice(0, 24),
         text: String(m.text || '').slice(0, 140),
         ts: Number(m.ts) || 0
@@ -189,6 +192,20 @@
     return out;
   }
 
+  /* ── v2.1 — 닉네임 가드: 빈값·기본값(손님/게스트/GUEST)은 유효 닉네임을 덮지 못한다 ── */
+  function isValidNick(n) {
+    var s = String(n == null ? '' : n).trim();
+    if (!s) return false;
+    if (s === '손님' || s === '게스트' || s.toLowerCase() === 'guest') return false;
+    return true;
+  }
+  function resolveNick(uid, incoming) {
+    var raw = String(incoming == null ? '' : incoming).trim().slice(0, 16);
+    if (isValidNick(raw)) { if (uid) state.nickCache[uid] = raw; return raw; }
+    if (uid && state.nickCache[uid]) return state.nickCache[uid];
+    return '';
+  }
+
   /* ── 내 상태(payload) ── */
   function currentPresencePayload() {
     var m = {};
@@ -197,8 +214,11 @@
     if (m.drink && typeof m.drink === 'object' && m.drink.id) {
       drink = { id: String(m.drink.id).slice(0, 24), pct: Math.max(0, Math.min(100, Math.round(Number(m.drink.pct) || 0))) };
     }
+    /* v2.1 — 내 닉네임: 유효한 값이면 기억하고, 빈값·GUEST가 와도 마지막 유효 닉네임을 계속 보낸다 */
+    if (isValidNick(m.nick)) state.myNick = String(m.nick).trim().slice(0, 12);
+    var nickOut = state.myNick || (isValidNick(m.nick) ? String(m.nick).trim().slice(0, 12) : '') || '손님';
     return {
-      nick: String(m.nick || '손님').slice(0, 12),
+      nick: nickOut,
       avatar: String(m.avatar || 'nekonin001').slice(0, 24),
       x: Math.round(Number(m.x) || 0),
       y: Math.round(Number(m.y) || 0),
@@ -237,11 +257,13 @@
     }
     var awards = (Array.isArray(meta.awards) ? meta.awards : []).slice(0, 50).map(function (a, i) {
       a = a && typeof a === 'object' ? a : {};
+      var cands = (Array.isArray(a.candidates) ? a.candidates : []).slice(0, 12).map(function (x) { return String(x == null ? '' : x).slice(0, 40); }).filter(function (x) { return !!x; });
       return {
         id: String(a.id || ('a' + (i + 1))).slice(0, 40),
         name: String(a.name || '').slice(0, 60),
         winner: String(a.winner || '').slice(0, 60),
-        comment: String(a.comment || '').slice(0, 120)
+        comment: String(a.comment || '').slice(0, 120),
+        candidates: cands
       };
     });
     /* v2.0 — 무대 스크린(.screen) + 사회자 명단(.mcUids) + 이미지 슬라이드(assets/slide_N) */
@@ -270,6 +292,36 @@
       slideIndex: Math.max(0, Math.min(SLIDE_MAX - 1, Math.round(Number(sc.slideIndex) || 0)))
     };
     var mcUids = (Array.isArray(meta.mcUids) ? meta.mcUids : []).slice(0, 20).map(function (u) { return String(u || '').slice(0, 64); }).filter(function (u) { return !!u; });
+    /* v2.1 — 다음 수여/발표·기본 스크린 전까지 스크린에 고정되는 마지막 수상 결과 (keys.meta.result 로 전원·새 접속자 동기화) */
+    var resultOut = null;
+    if (meta.result && typeof meta.result === 'object') {
+      var rAward = String(meta.result.award || '').slice(0, 60);
+      var rWinner = String(meta.result.winner || '').slice(0, 60);
+      if (rAward || rWinner) {
+        resultOut = {
+          kind: meta.result.kind === 'award' ? 'award' : 'give',
+          award: rAward,
+          winner: rWinner,
+          message: String(meta.result.message || '').slice(0, 120),
+          ts: Math.max(0, Math.round(Number(meta.result.ts) || 0))
+        };
+      }
+    }
+    /* v2.1 — 두구두구 발표 상태 + 목록 순서 커서 (화면 클릭 순서대로 공개) */
+    var announceOut = null;
+    if (meta.announce && typeof meta.announce === 'object') {
+      var anName = String(meta.announce.name || '').slice(0, 60);
+      var anCands = (Array.isArray(meta.announce.candidates) ? meta.announce.candidates : []).slice(0, 12).map(function (x) { return String(x == null ? '' : x).slice(0, 40); }).filter(function (x) { return !!x; });
+      if (anName || anCands.length) {
+        announceOut = {
+          index: Math.max(0, Math.min(999, Math.round(Number(meta.announce.index) || 0))),
+          name: anName, candidates: anCands,
+          ts: Math.max(0, Math.round(Number(meta.announce.ts) || 0))
+        };
+      }
+    }
+    var curIn = Number(meta.cursor);
+    var cursorOut = (isFinite(curIn) && curIn >= 0) ? Math.max(0, Math.min(999, Math.round(curIn))) : -1;
     var small = {
       title: String(meta.title || '').slice(0, 60),
       subtitle: String(meta.subtitle || '').slice(0, 120),
@@ -279,7 +331,10 @@
       awards: awards,
       gift: giftOut,
       screen: screenOut,
-      mcUids: mcUids
+      mcUids: mcUids,
+      result: resultOut,
+      announce: announceOut,
+      cursor: cursorOut
     };
     return { small: small, assets: assets };
   }
@@ -688,6 +743,7 @@
     if (!sess || !sess.joined || !sess.pendingMeta) return;
     var meta = sess.pendingMeta; sess.pendingMeta = null;
     var ser = serializeMeta(meta);
+    if (sess && ser.small && ser.small.screen) sess.lastAdoptedSlide = Math.max(0, Math.round(Number(ser.small.screen.slideIndex) || 0));
     var sig = hashStr(JSON.stringify(ser.small) + '|' + assetsFingerprintWith(ser.small, ser.assets));
     if (sig === sess.lastMetaSig) return;
     var s = sess;
@@ -793,6 +849,8 @@
     var idx = Math.max(0, Math.min(SLIDE_MAX - 1, Math.round(Number(n) || 0)));
     var mc = (state.roomMetaRaw && Array.isArray(state.roomMetaRaw.mcUids)) ? state.roomMetaRaw.mcUids : [];
     if (!isHostOrOpen() && mc.indexOf(sess.uid) < 0) return;
+    /* v2.1 — 내가 바꾼 슬라이드 번호를 '마지막 채택값'으로 기억: 방장이 직접 넘긴 뒤 MC가 같은 번호로 돌려도 채택되게 */
+    sess.lastAdoptedSlide = idx;
     var s = sess;
     withTimeout(s.roomRef.update({ 'keys.meta.screen.slideIndex': idx, updatedBy: s.uid, updatedAt: Date.now() }), REQ_TIMEOUT_MS, 'online.errTimeout')
       .catch(function (err) {
@@ -907,9 +965,11 @@
       if (p.drink && typeof p.drink === 'object' && p.drink.id) {
         drink = { id: String(p.drink.id).slice(0, 24), pct: Math.max(0, Math.min(100, Math.round(Number(p.drink.pct) || 0))) };
       }
+      /* v2.1 — 받은 닉네임이 비었거나 기본값이면 uid 캐시의 마지막 유효 닉네임을 유지 */
+      var pnick = resolveNick(uid, p.nick) || '손님';
       list.push({
         uid: uid,
-        nick: String(p.nick || '손님').slice(0, 12),
+        nick: pnick.slice(0, 12),
         avatar: String(p.avatar || 'nekonin001').slice(0, 24),
         x: Number(p.x) || 0, y: Number(p.y) || 0,
         dir: ['down', 'left', 'right', 'up'].indexOf(p.dir) >= 0 ? p.dir : 'down',
@@ -925,8 +985,9 @@
     state.peers = list;
     if (hooks.onPeers) { try { hooks.onPeers(list); } catch (e) {} }
     /* 자가 복구: 내 presence 가 방 문서에서 사라졌으면(다른 기기의 시계 오차로 정리됐거나 숨김 처리 등)
-       곧바로 다시 올린다. 쓰기 폭주를 막기 위해 최소 2.5초 간격. */
-    if (sess && sess.joined && meUid && !pres[meUid]) {
+       곧바로 다시 올린다. 쓰기 폭주를 막기 위해 최소 2.5초 간격.
+       v2.1 — 탭이 숨겨진 동안에는 재전송하지 않는다 (visibilitychange 와 충돌해 반복 쓰기·닉네임 깜박임 방지) */
+    if (sess && sess.joined && meUid && !pres[meUid] && !document.hidden) {
       if (Date.now() - (state.lastPresenceSentAt || 0) > PRESENCE_RESEND_MIN_MS) sendPresenceNow(true);
     }
     /* 25초 이상 갱신 없는 유령 접속자 자동 정리 — 방장이 20초에 한 번만 조용히 삭제 */
@@ -970,12 +1031,18 @@
       if (!sess || !sess.joined) return;
       if (document.hidden) {
         if (sess.posTimer) { clearTimeout(sess.posTimer); sess.posTimer = null; }
-        removePresence();
+        /* v2.1 — 창을 내려도 presence 를 지우지 않는다: 다른 화면에서 그 사람이 사라지거나
+           닉네임이 '손님/GUEST'로 떨어지지 않게 유지 (pagehide/명시적 퇴장 때만 삭제) */
       } else {
         sendPresenceNow(true);
       }
     });
     window.addEventListener('pagehide', function () { if (sess && sess.joined) removePresence(); });
+    window.addEventListener('pageshow', function (e) { if (e && e.persisted && sess && sess.joined) sendPresenceNow(true); });
+    window.addEventListener('focus', function () {
+      if (!sess || !sess.joined || document.hidden) return;
+      if (Date.now() - (state.lastPresenceSentAt || 0) > 3000) sendPresenceNow(true);
+    });
     window.addEventListener('online', function () { if (sess && sess.joined && !document.hidden) sendPresenceNow(true); });
   }
   var bound = false;

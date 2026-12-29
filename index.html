@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>온라인 시상식 무대 · ONLINE AWARDS</title>
-  <meta name="description" content="온라인 시상식 무대 v2.0 — 레드카펫 입장, 시상식 무대와 관객석, 가상 조이스틱, 무대 보기(YouTube·PPT·Discord), 채팅·감정표현·꽃/토마토 던지기, MC 상 건네기까지 함께 즐기는 도트 시상식 웹앱">
+  <meta name="description" content="온라인 시상식 무대 v2.1 — 레드카펫 입장, 시상식 무대와 관객석, 가상 조이스틱, 무대 보기(YouTube·PPT·Discord), 채팅·감정표현·꽃/토마토 던지기, MC 상 건네기, Web Audio 합성 효과음(🔊/🔇)까지 함께 즐기는 도트 시상식 웹앱">
   <meta name="theme-color" content="#141026">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,12 +13,12 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-  <!-- v2.0 · 버전 쿼리(?v=2.0)로 HTML·JS·CSS 버전 엇갈림 방지 -->
-  <link rel="stylesheet" href="./styles.css?v=2.0">
-  <script src="./firebase-config.js?v=2.0" defer></script>
-  <script src="./i18n.js?v=2.0" defer></script>
-  <script src="./online.js?v=2.0" defer></script>
-  <script src="./app.js?v=2.0" defer></script>
+  <!-- v2.1 · 버전 쿼리(?v=2.1)로 HTML·JS·CSS 버전 엇갈림 방지 -->
+  <link rel="stylesheet" href="./styles.css?v=2.1">
+  <script src="./firebase-config.js?v=2.1" defer></script>
+  <script src="./i18n.js?v=2.1" defer></script>
+  <script src="./online.js?v=2.1" defer></script>
+  <script src="./app.js?v=2.1" defer></script>
 </head>
 <body class="awards-protect">
 
@@ -59,12 +59,24 @@
       <div class="hud-btns">
         <button id="themeBtn" class="hud-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🎨</span></button>
         <button id="langBtn" class="hud-btn" type="button" aria-label="언어 바꾸기" title="언어 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🌐</span></button>
+        <button id="sfxBtn" class="hud-btn hud-sfx" type="button" aria-label="효과음 켜기/끄기" title="효과음 켜짐 · 눌러서 끄기" aria-pressed="true" data-sfx-on="1"><span id="sfxIcon" aria-hidden="true">🔊</span></button>
         <button id="onlineBtn" class="hud-btn" type="button" aria-label="실시간 온라인 · 함께 즐기기" title="실시간 온라인 · 함께 즐기기" aria-haspopup="dialog"><span aria-hidden="true">👥</span><span id="onlineBadge" class="hud-badge hidden" aria-hidden="true"></span></button>
         <button id="ticketBtn" class="hud-btn" type="button" aria-label="VIP 초대권" title="VIP 초대권"><span aria-hidden="true">🎟️</span></button>
         <button id="giveBtn" class="hud-btn hud-give hidden" type="button" aria-label="상 건네기" title="상 건네기" aria-haspopup="dialog"><span aria-hidden="true">🏆</span></button>
         <button id="adminBtn" class="hud-btn" type="button" aria-label="주최자 관리" title="주최자 관리"><span aria-hidden="true">⚙️</span></button>
       </div>
     </header>
+
+    <!-- v2.1 — 유튜브 미니 BGM 바 (무대 보기 닫고 맵을 걸어 다닐 때도 재생 유지 · 접기/닫기 · 상단 HUD 바로 아래) -->
+    <div id="bgmBar" class="bgm-bar hidden" role="region" aria-label="유튜브 미니 플레이어">
+      <div class="bgm-pip" id="bgmPip">
+        <iframe id="bgmFrame" class="bgm-frame" title="YouTube 미니 플레이어" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" tabindex="-1"></iframe>
+        <span id="bgmPlayHint" class="bgm-hint" data-i18n="bgm.hint" aria-hidden="true">▶ 한 번 눌러 재생</span>
+      </div>
+      <span class="bgm-label" id="bgmLabel">🎵 유튜브 미니 플레이어</span>
+      <button id="bgmToggleBtn" class="bgm-btn" type="button" aria-label="미니 플레이어 접기/펼치기" title="접기/펼치기" aria-expanded="true">▾</button>
+      <button id="bgmCloseBtn" class="bgm-btn" type="button" aria-label="미니 플레이어 닫기" title="닫기">✕</button>
+    </div>
 
     <div id="ctxWrap" class="ctx-wrap hidden">
       <button id="ctxBtn" class="ctx-btn" type="button"></button>
@@ -123,11 +135,14 @@
   <section id="stageView" class="stage-view hidden" role="dialog" aria-modal="true" aria-label="무대 보기">
     <div class="sv-top">
       <span class="sv-title">📺 <span data-i18n="stageView.title">무대 보기</span></span>
+      <button type="button" id="svCtlBtn" class="btn sm ghost hidden">🎛️ <span data-i18n="screenCtl.btn">스크린 조작</span></button>
       <button type="button" id="stageViewClose" class="btn sm primary">무대 보기 닫기</button>
     </div>
     <div class="sv-scroll" id="svScroll">
       <div class="sv-stage-wrap" id="svStageWrap">
         <canvas id="stageCanvas" aria-label="무대 대형 스크린"></canvas>
+        <!-- v2.1 — 무대 보기 플로팅 리액션 배지 (누가 무엇을 눌렀는지 이모지+한마디+닉네임) -->
+        <div id="svReactions" class="sv-reactions" aria-live="off"></div>
       </div>
       <div id="svMedia" class="sv-media hidden"></div>
       <div class="sv-award" id="svAward">
@@ -148,6 +163,7 @@
           <button type="button" class="throw-btn throw-flower" data-throw="flower">💐 꽃 던지기</button>
           <button type="button" class="throw-btn throw-tomato" data-throw="tomato">🍅 토마토 던지기</button>
           <button type="button" class="btn sm primary hidden" id="svGiveBtn">🏆 상 건네기</button>
+          <button type="button" class="btn sm ghost hidden" id="svResetBtn">🔄 기본 스크린</button>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v2.0 — app.js
+   🏆 온라인 시상식 무대 v2.1 — app.js
    · 로비(아치·레드카펫·전구) → 시상식 무대 & 관객석 탑다운 도트 맵
    · 무대(커튼·대형 스크린·스포트라이트·연단·트로피) · 레드카펫 · 관객석 16석
    · 웰컴 드링크 바 · 웰컴 기프트 데스크 · 포토월 · 축하 방명록 · VIP 초대권
@@ -7,6 +7,9 @@
    · v2.0: 모바일 가상 조이스틱 · 📺 무대 보기(유튜브/PPT/이미지 슬라이드/디스코드)
      · 💬 채팅 패널 · 🎤 직접 입력 수상 소감 · 빠른 감정표현 8종(통통 바운스)
      · 💐 꽃 / 🍅 토마토 던지기 · 🎤 MC 지정 · 🏆 상 건네기
+   · v2.1: Web Audio API 합성 효과음(외부 오디오 파일 0) — 🔊/🔇 음소거 토글
+     · 꽃/토마토 던지기 · 감정표현 8종 · 🏆 수상 팡파르(상 건네기·부문 발표·수상 소감)
+     · 원격 수신 이벤트도 함께 재생(동시 다발 쓰로틀) · 미지원/차단 환경 무음 폴백
    · 실시간 온라인(online.js · awards/{roomCode}) 훅 연결
    · 모든 배경·무대·커튼·의자·소품·UI는 Canvas/CSS 코드로 직접 그림 (AI 이미지 0)
    ════════════════════════════════════════════════════════════════════════ */
@@ -15,14 +18,15 @@
 
   /* ────────────────────────────── 기본 상수 ────────────────────────────── */
   var W = 960, H = 1280;
-  var VERSION = '2.0';
+  var VERSION = '2.1';
   var LS = {
     meta: 'awards_v1_meta',
     profile: 'awards_v1_profile',
     guestbook: 'awards_v1_guestbook',
     theme: 'awards_v1_theme',
     lang: 'awards_v1_lang',
-    claimed: 'awards_v1_gift_claimed'
+    claimed: 'awards_v1_gift_claimed',
+    sfx: 'awards_v1_sfx'
   };
   var THEME_IDS = ['royal', 'velvet', 'midnight'];
   var THEME_ICON = { royal: '✨', velvet: '🍷', midnight: '🌌' };
@@ -106,7 +110,10 @@
   var MAIN_FLOOR = { x: 20, y: 478, w: 920, h: 770 };
   var WALK_RECTS = [STAGE_FLOOR, STAIRS, MAIN_FLOOR];
   var SCREEN_RECT = { x: 298, y: 86, w: 364, h: 158 };
-  var PODIUM = { x: 446, y: 318, w: 68, h: 64 };
+  /* v2.1 — 연단 고체(걸음 막기)는 아래 받침대 영역만 — 뒤쪽 무대 통로(312~344)를 자유롭게 걸을 수 있게 축소 */
+  var PODIUM = { x: 452, y: 356, w: 56, h: 26 };
+  /* 그리기 기준선(footY) = 연단 앞쪽 바닥선: 뒤에 선 캐릭터는 연단·트로피에 가려지고 앞에 서면 캐릭터가 앞에 그려짐 */
+  var PODIUM_FOOT_Y = 384;
   var CARPET = { x: 398, y: 470, w: 164, h: 792 };
   var BAR = { x: 36, y: 990, w: 284, h: 130 };
   var GIFT = { x: 640, y: 990, w: 284, h: 130 };
@@ -139,10 +146,10 @@
     drink: { id: 'drink', rect: BAR, usePt: { x: 178, y: 1148 }, ctxKey: 'ctx.drink' },
     gift: { id: 'gift', rect: GIFT, usePt: { x: 782, y: 1148 }, ctxKey: 'ctx.gift' },
     guestbook: { id: 'guestbook', rect: GB_BOARD, usePt: { x: 115, y: 514 }, ctxKey: 'ctx.guestbook' },
-    photo: { id: 'photo', rect: PHOTO_WALL, usePt: { x: 845, y: 514 }, ctxKey: 'ctx.photo' },
-    podium: { id: 'podium', rect: { x: 430, y: 300, w: 100, h: 104 }, usePt: { x: 408, y: 390 }, ctxKey: 'ctx.speech' }
+    photo: { id: 'photo', rect: PHOTO_WALL, usePt: { x: 845, y: 514 }, ctxKey: 'ctx.photo' }
   };
-  var HOTSPOT_ORDER = ['podium', 'drink', 'gift', 'guestbook', 'photo'];
+  /* v2.1 — 연단 위 [🎤 수상 소감 말하기] 버튼·별도 소감 팝업 제거: 이제 모두 하단 채팅 입력창으로 말해요 */
+  var HOTSPOT_ORDER = ['drink', 'gift', 'guestbook', 'photo'];
   var SPAWN = { x: 480, y: 1176 };
   var CAM_PAD = 90;
 
@@ -191,7 +198,7 @@
   var themeId = 'royal';
   var pal = PALETTES.royal;
   var currentScreen = 'lobby';
-  var modalState = { open: null, adminTab: 'event', editingAwardId: null, deleteConfirmId: null, resetConfirm: false, gbSig: '', avatar: null, photo: { bg: 'gold', frame: 'star' }, adminGiftDraft: null, adminScreenDraft: null, speechDraft: '', giveDraft: null };
+  var modalState = { open: null, adminTab: 'event', editingAwardId: null, deleteConfirmId: null, resetConfirm: false, gbSig: '', avatar: null, photo: { bg: 'gold', frame: 'star' }, adminGiftDraft: null, adminScreenDraft: null, giveDraft: null };
   var profile = { avatar: 'nekonin001', nickname: '', ticketSeat: '' };
   var meta = null;
   var guestbook = [];
@@ -240,6 +247,11 @@
   var chatUnread = 0;
   var mediaHintHidden = false;
   var onlineModalSig = '';
+  /* v2.1 상태 */
+  var nickCache = {};                 /* uid → 마지막으로 확인한 유효 닉네임 (빈값·게스트 기본값이 덮지 못하게) */
+  var svReactions = [];               /* 무대 보기 플로팅 리액션 배지 */
+  var videoModalOpen = false;         /* 🎬 영상 창 띄우기 모달 */
+  var bgm = { closed: false, collapsed: false, hintHidden: false, sig: '', id: '' };   /* 유튜브 미니 BGM 바 */
 
   var dom = {};
 
@@ -256,6 +268,7 @@
   function lsSet(key, val) { try { window.localStorage.setItem(key, JSON.stringify(val)); return true; } catch (e) { return false; } }
   function lsGetRaw(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
   function lsRemove(key) { try { window.localStorage.removeItem(key); } catch (e) {} }
+  function rawSfxIsOff() { var r = lsGetRaw(LS.sfx); return r === 'false' || r === '"false"' || r === 'off'; }
 
   /* IndexedDB (웰컴 기프트 이미지 백업 저장 — 실패해도 100% 무시하고 계속 동작) */
   var idbPromise = null;
@@ -300,6 +313,351 @@
     }).catch(function () { return null; });
   }
 
+  /* ══════════════════════════════════════════════════════════════════════
+     v2.1 — Web Audio API 합성 효과음 엔진 (외부 오디오 파일 0 · 순수 브라우저 합성)
+     · 모든 소리는 Oscillator / Filtered Noise / Gain 엔벨로프를 실시간 합성
+     · AudioContext 는 첫 사용자 제스처(포인터·터치·키보드·클릭)에서만 생성·resume
+     · 미지원·차단 환경에서는 에러/경고 없이 조용히 무음 폴백
+     · 원격 이벤트 동시 다발 시 전역/종류별 쓰로틀 + 동시 발성 상한으로 찢어짐 방지
+     ══════════════════════════════════════════════════════════════════════ */
+  var SFX_MASTER_GAIN = 0.85;      /* 각 음색 피크 ≤ ~0.15, 합성 피크 ~0.2 이하 — 귀 아프지 않게 */
+  var SFX_ARRIVE_SEC = 0.76;       /* 던지기 비행 시간(760ms)과 동일 — 도착음은 같은 타임라인에 예약 */
+  var SFX_REMOTE_GAP_MS = 45;      /* 원격 이벤트 전역 쓰로틀 */
+  var SFX_REMOTE_KIND_MS = 90;     /* 같은 원격 소리 연속 방지 */
+  var SFX_MAX_VOICES = 14;         /* 동시 발성 상한 */
+  var SFX_REACT_KEYS = ['react0', 'react1', 'react2', 'react3', 'react4', 'react5', 'react6', 'react7'];
+  var sfx = {
+    on: true, ctx: null, master: null, noise: null,
+    unavailable: false, unlocked: false,
+    lastAny: -1e9, lastKind: {}, voices: 0,
+    calls: {}, attempts: {}, skipped: 0, errors: 0, lastError: '', lastPlayed: ''
+  };
+  function sfxNowMs() {
+    try { return (window.performance && performance.now) ? performance.now() : Date.now(); } catch (e) { return Date.now(); }
+  }
+  function sfxSkip() { sfx.skipped++; return false; }
+  function sfxAC() {
+    if (sfx.ctx) return sfx.ctx;
+    if (sfx.unavailable) return null;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { sfx.unavailable = true; return null; }
+      var ctx = new AC();
+      var master = ctx.createGain();
+      try { master.gain.value = sfx.on ? SFX_MASTER_GAIN : 0; } catch (e0) {}
+      master.connect(ctx.destination);
+      var rate = ctx.sampleRate || 44100;
+      var len = Math.max(1, Math.floor(rate * 0.5));
+      var buf = ctx.createBuffer(1, len, rate);
+      var data = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      sfx.ctx = ctx; sfx.master = master; sfx.noise = buf;
+      return ctx;
+    } catch (e) {
+      sfx.unavailable = true; sfx.errors++;
+      try { sfx.lastError = String((e && e.message) || e); } catch (e2) {}
+      return null;
+    }
+  }
+  /* 첫 사용자 제스처에서만 호출 — 여기서 AudioContext 생성/재개 */
+  function sfxUnlock() {
+    if (sfx.unavailable) return;
+    try {
+      var ctx = sfxAC();
+      if (!ctx) return;
+      if (ctx.state === 'suspended' && ctx.resume) {
+        var p = ctx.resume();
+        if (p && p.catch) p.catch(function () {});
+      }
+      sfx.unlocked = true;
+    } catch (e) {
+      sfx.errors++;
+      try { sfx.lastError = String((e && e.message) || e); } catch (e2) {}
+    }
+  }
+  function bindSfxUnlock() {
+    var opts = { capture: true, passive: true };
+    ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(function (ev) {
+      try { window.addEventListener(ev, sfxUnlock, opts); } catch (e) {}
+    });
+  }
+  /* ── 합성 프리미티브 ── */
+  function sfxCurve(param, t, peak, attack, decay) {
+    var a = Math.max(0.001, attack), d = Math.max(0.01, decay);
+    param.setValueAtTime(0.0001, t);
+    param.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + a);
+    param.exponentialRampToValueAtTime(0.0001, t + a + d);
+  }
+  function sfxTone(ctx, out, o) {
+    var t = o.t, dur = o.dur || 0.15, vol = o.vol == null ? 0.1 : o.vol;
+    var att = o.attack == null ? 0.005 : o.attack;
+    var osc = ctx.createOscillator();
+    osc.type = o.type || 'sine';
+    try { osc.frequency.setValueAtTime(Math.max(1, o.f), t); } catch (e) { try { osc.frequency.value = o.f; } catch (e1) {} }
+    if (o.f2) {
+      try { osc.frequency.exponentialRampToValueAtTime(Math.max(1, o.f2), t + (o.glide || dur)); } catch (e2) {}
+    }
+    var g = ctx.createGain();
+    sfxCurve(g.gain, t, vol, att, dur);
+    if (o.lp) {
+      var f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      try { f.frequency.setValueAtTime(o.lp, t); } catch (e3) {}
+      if (o.lp2) { try { f.frequency.exponentialRampToValueAtTime(Math.max(20, o.lp2), t + dur); } catch (e4) {} }
+      if (f.Q) { try { f.Q.setValueAtTime(o.q == null ? 0.8 : o.q, t); } catch (e5) {} }
+      osc.connect(f); f.connect(g);
+    } else {
+      osc.connect(g);
+    }
+    g.connect(out);
+    osc.start(t); osc.stop(t + att + dur + 0.04);
+    return osc;
+  }
+  function sfxNoiseBurst(ctx, out, o) {
+    var t = o.t, dur = o.dur || 0.08, vol = o.vol == null ? 0.08 : o.vol;
+    var att = o.attack == null ? 0.003 : o.attack;
+    var src = ctx.createBufferSource();
+    src.buffer = sfx.noise;
+    var flt = ctx.createBiquadFilter();
+    flt.type = o.type || 'bandpass';
+    try { flt.frequency.setValueAtTime(Math.max(20, o.f || 1200), t); } catch (e0) {}
+    if (o.f2) { try { flt.frequency.exponentialRampToValueAtTime(Math.max(20, o.f2), t + dur); } catch (e1) {} }
+    if (flt.Q) { try { flt.Q.setValueAtTime(o.q == null ? 0.9 : o.q, t); } catch (e2) {} }
+    var g = ctx.createGain();
+    sfxCurve(g.gain, t, vol, att, dur);
+    src.connect(flt); flt.connect(g); g.connect(out);
+    src.start(t); src.stop(t + att + dur + 0.05);
+    return src;
+  }
+  /* 반짝 차임(벨): 사인 + 한 옥타브 위 배음 */
+  function sfxBell(ctx, out, t, f, vol, dur) {
+    dur = dur || 0.24;
+    sfxTone(ctx, out, { type: 'sine', f: f, t: t, dur: dur, vol: vol, attack: 0.004 });
+    sfxTone(ctx, out, { type: 'sine', f: f * 2, t: t, dur: dur * 0.6, vol: vol * 0.3, attack: 0.004 });
+  }
+  /* 💐 꽃 던지기 — 상승 스윕(휙~) + 도착 반짝 차임 */
+  function sfxThrowFlower(ctx, out, t) {
+    sfxNoiseBurst(ctx, out, { t: t, dur: 0.24, vol: 0.085, type: 'bandpass', f: 520, f2: 2800, q: 1.3, attack: 0.07 });
+    sfxTone(ctx, out, { type: 'triangle', f: 392, f2: 988, glide: 0.24, t: t, dur: 0.24, vol: 0.05, attack: 0.07 });
+    var a = t + SFX_ARRIVE_SEC;
+    sfxBell(ctx, out, a, 1318.51, 0.07, 0.22);
+    sfxBell(ctx, out, a + 0.055, 1567.98, 0.065, 0.22);
+    sfxBell(ctx, out, a + 0.11, 2093.00, 0.06, 0.26);
+    sfxBell(ctx, out, a + 0.165, 2637.02, 0.045, 0.28);
+    sfxNoiseBurst(ctx, out, { t: a + 0.01, dur: 0.05, vol: 0.03, type: 'highpass', f: 5200, q: 0.7 });
+    return 1450;
+  }
+  /* 🍅 토마토 던지기 — 상승 스윕(휙~) + 도착 로우패스 노이즈 퍽/철퍽! */
+  function sfxThrowTomato(ctx, out, t) {
+    sfxNoiseBurst(ctx, out, { t: t, dur: 0.24, vol: 0.08, type: 'bandpass', f: 380, f2: 1500, q: 1.1, attack: 0.075 });
+    sfxTone(ctx, out, { type: 'triangle', f: 294, f2: 622, glide: 0.24, t: t, dur: 0.24, vol: 0.045, attack: 0.075 });
+    var a = t + SFX_ARRIVE_SEC;
+    sfxNoiseBurst(ctx, out, { t: a, dur: 0.17, vol: 0.17, type: 'lowpass', f: 1100, f2: 160, q: 0.7, attack: 0.003 });
+    sfxTone(ctx, out, { type: 'sine', f: 150, f2: 52, glide: 0.15, t: a, dur: 0.16, vol: 0.15, attack: 0.003 });
+    sfxNoiseBurst(ctx, out, { t: a + 0.02, dur: 0.09, vol: 0.05, type: 'bandpass', f: 700, f2: 320, q: 1.4 });
+    return 1300;
+  }
+  /* 감정표현 8종 — 각각 구별되는 짧은 소리 */
+  var SFX_REACT_FNS = [
+    /* 0 🖕 이의있음! — 짧고 단호한 2음 버저/삡! */
+    function (ctx, out, t) {
+      sfxTone(ctx, out, { type: 'sawtooth', f: 233.08, t: t, dur: 0.11, vol: 0.10, attack: 0.004, lp: 1300, q: 2.2 });
+      sfxTone(ctx, out, { type: 'square', f: 116.54, t: t, dur: 0.11, vol: 0.04, attack: 0.004, lp: 900 });
+      sfxTone(ctx, out, { type: 'sawtooth', f: 155.56, t: t + 0.13, dur: 0.17, vol: 0.11, attack: 0.004, lp: 1100, q: 2.2 });
+      sfxTone(ctx, out, { type: 'square', f: 77.78, t: t + 0.13, dur: 0.17, vol: 0.04, attack: 0.004, lp: 800 });
+      return 420;
+    },
+    /* 1 🫶 사랑해~ — 따뜻한 상승 벨 2음 */
+    function (ctx, out, t) {
+      sfxBell(ctx, out, t, 523.25, 0.10, 0.34);
+      sfxBell(ctx, out, t + 0.15, 659.25, 0.11, 0.46);
+      sfxTone(ctx, out, { type: 'triangle', f: 261.63, t: t, dur: 0.5, vol: 0.03, attack: 0.04 });
+      return 760;
+    },
+    /* 2 👏 축하해~ — 짧은 필터 노이즈 박수 3연타 */
+    function (ctx, out, t) {
+      sfxNoiseBurst(ctx, out, { t: t, dur: 0.05, vol: 0.12, type: 'bandpass', f: 1650, q: 1.2, attack: 0.002 });
+      sfxNoiseBurst(ctx, out, { t: t + 0.085, dur: 0.05, vol: 0.12, type: 'bandpass', f: 1850, q: 1.2, attack: 0.002 });
+      sfxNoiseBurst(ctx, out, { t: t + 0.17, dur: 0.055, vol: 0.13, type: 'bandpass', f: 1550, q: 1.2, attack: 0.002 });
+      return 330;
+    },
+    /* 3 👍 좋은데? — 밝은 2음 딩동 */
+    function (ctx, out, t) {
+      sfxBell(ctx, out, t, 783.99, 0.10, 0.22);
+      sfxBell(ctx, out, t + 0.15, 659.25, 0.11, 0.34);
+      return 620;
+    },
+    /* 4 👎 우~ — 내려가는 부우~ 사운드 */
+    function (ctx, out, t) {
+      sfxTone(ctx, out, { type: 'sawtooth', f: 246.94, f2: 110, glide: 0.42, t: t, dur: 0.46, vol: 0.10, attack: 0.035, lp: 700, lp2: 420, q: 3 });
+      sfxTone(ctx, out, { type: 'triangle', f: 123.47, f2: 55, glide: 0.42, t: t, dur: 0.46, vol: 0.07, attack: 0.035 });
+      return 540;
+    },
+    /* 5 🎉 대박! — 밝은 아르페지오 + 팝 */
+    function (ctx, out, t) {
+      sfxTone(ctx, out, { type: 'sine', f: 420, f2: 90, glide: 0.09, t: t, dur: 0.1, vol: 0.11, attack: 0.002 });
+      sfxNoiseBurst(ctx, out, { t: t, dur: 0.035, vol: 0.05, type: 'highpass', f: 1800, q: 0.8 });
+      var notes = [523.25, 659.25, 783.99, 1046.50];
+      for (var i = 0; i < notes.length; i++) {
+        sfxTone(ctx, out, { type: 'triangle', f: notes[i], t: t + 0.02 + i * 0.065, dur: 0.2, vol: 0.085, attack: 0.004 });
+        sfxTone(ctx, out, { type: 'sine', f: notes[i] * 2, t: t + 0.02 + i * 0.065, dur: 0.12, vol: 0.025, attack: 0.004 });
+      }
+      return 560;
+    },
+    /* 6 😲 어머나! — 짧은 상승 놀람음 */
+    function (ctx, out, t) {
+      sfxTone(ctx, out, { type: 'sine', f: 420, f2: 1040, glide: 0.2, t: t, dur: 0.22, vol: 0.11, attack: 0.008 });
+      sfxTone(ctx, out, { type: 'triangle', f: 210, f2: 520, glide: 0.2, t: t, dur: 0.22, vol: 0.045, attack: 0.008 });
+      return 300;
+    },
+    /* 7 😄 ㅋㅋㅋ — 통통 3연타 칩튠 */
+    function (ctx, out, t) {
+      var seq = [[659.25, 0.00, 0.065], [783.99, 0.095, 0.065], [1046.50, 0.19, 0.11]];
+      for (var i = 0; i < seq.length; i++) {
+        sfxTone(ctx, out, { type: 'square', f: seq[i][0], t: t + seq[i][1], dur: seq[i][2], vol: 0.065, attack: 0.003, lp: 3200, q: 0.9 });
+        sfxTone(ctx, out, { type: 'triangle', f: seq[i][0] / 2, t: t + seq[i][1], dur: seq[i][2], vol: 0.035, attack: 0.003 });
+      }
+      return 380;
+    }
+  ];
+  /* 🏆 수상 팡파르 — 3음 상승 팡파르 + 도착 화음 + 반짝 차임 + 짧은 박수·폭죽 텍스처 */
+  function sfxFanfare(ctx, out, t, soft) {
+    var v = soft ? 0.6 : 1;
+    /* 3음 상승 팡파르: 도–미–솔 */
+    sfxTone(ctx, out, { type: 'triangle', f: 523.25, t: t, dur: 0.16, vol: 0.10 * v, attack: 0.005 });
+    sfxTone(ctx, out, { type: 'square', f: 523.25, t: t, dur: 0.1, vol: 0.02 * v, attack: 0.005, lp: 2400 });
+    sfxTone(ctx, out, { type: 'triangle', f: 659.25, t: t + 0.10, dur: 0.16, vol: 0.10 * v, attack: 0.005 });
+    sfxTone(ctx, out, { type: 'square', f: 659.25, t: t + 0.10, dur: 0.1, vol: 0.02 * v, attack: 0.005, lp: 2600 });
+    sfxTone(ctx, out, { type: 'triangle', f: 783.99, t: t + 0.20, dur: 0.18, vol: 0.105 * v, attack: 0.005 });
+    sfxTone(ctx, out, { type: 'square', f: 783.99, t: t + 0.20, dur: 0.12, vol: 0.02 * v, attack: 0.005, lp: 2800 });
+    /* 도착 화음 (도·미·솔·도) */
+    var ct = t + 0.31;
+    var chord = [523.25, 659.25, 783.99, 1046.50];
+    for (var i = 0; i < chord.length; i++) {
+      sfxTone(ctx, out, { type: 'triangle', f: chord[i], t: ct, dur: 0.62, vol: 0.036 * v, attack: 0.012 });
+    }
+    sfxTone(ctx, out, { type: 'sine', f: 1046.50, t: ct, dur: 0.7, vol: 0.022 * v, attack: 0.012 });
+    /* 반짝 차임 */
+    var ch = [1318.51, 1567.98, 2093.00, 2637.02];
+    for (var j = 0; j < ch.length; j++) {
+      sfxBell(ctx, out, ct + 0.06 + j * 0.075, ch[j], 0.04 * v, 0.24);
+    }
+    /* 짧은 박수 3연타 + 폭죽 텍스처 */
+    for (var c = 0; c < 3; c++) {
+      sfxNoiseBurst(ctx, out, { t: ct + 0.02 + c * 0.075, dur: 0.045, vol: 0.045 * v, type: 'bandpass', f: 1700 + c * 220, q: 1.1, attack: 0.002 });
+    }
+    sfxNoiseBurst(ctx, out, { t: ct + 0.04, dur: 0.22, vol: 0.04 * v, type: 'highpass', f: 3200, f2: 1400, q: 0.7, attack: 0.01 });
+    return 1500;
+  }
+  function sfxFanfareFull(ctx, out, t) { return sfxFanfare(ctx, out, t, false); }
+  function sfxFanfareSoft(ctx, out, t) { return sfxFanfare(ctx, out, t, true); }
+  /* 🎤 수상 소감 — 가벼운 3음 상승 차임 + 반짝임 */
+  function sfxSpeech(ctx, out, t) {
+    sfxBell(ctx, out, t, 783.99, 0.085, 0.24);
+    sfxBell(ctx, out, t + 0.11, 1046.50, 0.09, 0.26);
+    sfxBell(ctx, out, t + 0.22, 1318.51, 0.095, 0.42);
+    sfxNoiseBurst(ctx, out, { t: t + 0.22, dur: 0.2, vol: 0.035, type: 'highpass', f: 3600, f2: 1800, q: 0.7, attack: 0.02 });
+    return 900;
+  }
+  /* 🥁 두구두구 드럼롤 — 스크린 클릭 발표(빵파레 없음): 점점 빨라지고 커지는 북소리 + 마지막 두구둥 */
+  function sfxDrumroll(ctx, out, t) {
+    var times = [0, 0.17, 0.32, 0.46, 0.59, 0.71, 0.82, 0.92, 1.01, 1.09, 1.17, 1.24];
+    for (var i = 0; i < times.length; i++) {
+      var v = 0.05 + 0.05 * (i / (times.length - 1));
+      var tt = t + times[i];
+      sfxTone(ctx, out, { type: 'sine', f: 138 - i * 2, f2: 64, glide: 0.09, t: tt, dur: 0.09, vol: v, attack: 0.003 });
+      sfxNoiseBurst(ctx, out, { t: tt, dur: 0.05, vol: v * 0.5, type: 'lowpass', f: 520 - i * 12, f2: 180, q: 0.8, attack: 0.002 });
+    }
+    var fe = t + 1.33;
+    sfxTone(ctx, out, { type: 'sine', f: 122, f2: 46, glide: 0.22, t: fe, dur: 0.24, vol: 0.12, attack: 0.003 });
+    sfxNoiseBurst(ctx, out, { t: fe, dur: 0.1, vol: 0.06, type: 'lowpass', f: 700, f2: 180, q: 0.8, attack: 0.002 });
+    return 1900;
+  }
+  var SFX_BUILD = {
+    throwFlower: sfxThrowFlower,
+    throwTomato: sfxThrowTomato,
+    react0: SFX_REACT_FNS[0], react1: SFX_REACT_FNS[1], react2: SFX_REACT_FNS[2], react3: SFX_REACT_FNS[3],
+    react4: SFX_REACT_FNS[4], react5: SFX_REACT_FNS[5], react6: SFX_REACT_FNS[6], react7: SFX_REACT_FNS[7],
+    give: sfxFanfareFull,      /* 🏆 상 건네기 / 수상 — 3음 상승 팡파레 + 차임 + 박수 */
+    award: sfxFanfareFull,     /* (레거시) 옛 부문 발표 fx 수신용 */
+    announce: sfxDrumroll,     /* 🥁 스크린 클릭 발표 — 두구두구두구… (빵파레 없음) */
+    speech: sfxSpeech           /* (레거시) 옛 수상 소감 로그 연출 */
+  };
+  function sfxPlay(kind, opts) {
+    opts = opts || {};
+    var remote = !!opts.remote;
+    sfx.attempts[kind] = (sfx.attempts[kind] || 0) + 1;
+    var fn = SFX_BUILD[kind];
+    if (!fn) return sfxSkip();
+    if (!sfx.on || sfx.unavailable) return sfxSkip();
+    var ctx = sfx.ctx;                     /* 컨텍스트는 첫 제스처(sfxUnlock)에서만 생성 — 여기서 새로 만들지 않음 */
+    if (!ctx) return sfxSkip();
+    var st = ctx.state;
+    if (st !== 'running') {
+      if (st !== 'suspended') return sfxSkip();
+      var active = false;
+      try { active = !!(navigator.userActivation && navigator.userActivation.isActive); } catch (e0) {}
+      /* 잠긴 컨텍스트: 원격·비제스처 재생은 건너뛰고, 로컬 제스처면 resume 후 같은 타임라인에 예약 */
+      if (remote || !active) return sfxSkip();
+      if (ctx.resume) {
+        try { var pr = ctx.resume(); if (pr && pr.catch) pr.catch(function () {}); } catch (e1) {}
+      }
+    }
+    var now = sfxNowMs();
+    if (remote) {
+      /* 동시 다발 원격 이벤트 쓰로틀 — 찢어짐 방지 */
+      if (now - sfx.lastAny < SFX_REMOTE_GAP_MS) return sfxSkip();
+      if (now - (sfx.lastKind[kind] || -1e9) < SFX_REMOTE_KIND_MS) return sfxSkip();
+    }
+    if (sfx.voices >= SFX_MAX_VOICES) return sfxSkip();
+    try {
+      var t = ctx.currentTime + 0.012;
+      var durMs = fn(ctx, sfx.master, t) || 600;
+      sfx.lastAny = now; sfx.lastKind[kind] = now; sfx.lastPlayed = kind;
+      sfx.calls[kind] = (sfx.calls[kind] || 0) + 1;
+      sfx.voices++;
+      setTimeout(function () { sfx.voices = Math.max(0, sfx.voices - 1); }, durMs);
+      return true;
+    } catch (e) {
+      sfx.errors++;
+      try { sfx.lastError = String((e && e.message) || e); } catch (e2) {}
+      return false;
+    }
+  }
+  function updateSfxBtn() {
+    if (!dom.sfxBtn) return;
+    if (dom.sfxIcon) dom.sfxIcon.textContent = sfx.on ? '🔊' : '🔇';
+    dom.sfxBtn.classList.toggle('sfx-off', !sfx.on);
+    dom.sfxBtn.setAttribute('aria-pressed', sfx.on ? 'true' : 'false');
+    dom.sfxBtn.setAttribute('data-sfx-on', sfx.on ? '1' : '0');
+    dom.sfxBtn.setAttribute('aria-label', t('sfx.toggle'));
+    dom.sfxBtn.title = sfx.on ? t('sfx.onTitle') : t('sfx.offTitle');
+  }
+  function setSfx(on, silent) {
+    sfx.on = !!on;
+    lsSet(LS.sfx, sfx.on);
+    if (sfx.on) sfxUnlock();
+    if (sfx.master) {
+      try { sfx.master.gain.value = sfx.on ? SFX_MASTER_GAIN : 0; } catch (e) {}
+    }
+    updateSfxBtn();
+    if (!silent) showToast(sfx.on ? t('toast.sfxOn') : t('toast.sfxOff'), 1600);
+  }
+  function toggleSfx() { setSfx(!sfx.on); return sfx.on; }
+  function sfxState() {
+    var calls = {}, attempts = {};
+    Object.keys(sfx.calls).forEach(function (k) { calls[k] = sfx.calls[k]; });
+    Object.keys(sfx.attempts).forEach(function (k) { attempts[k] = sfx.attempts[k]; });
+    return {
+      on: sfx.on, unlocked: sfx.unlocked, unavailable: sfx.unavailable,
+      ctxState: sfx.ctx ? sfx.ctx.state : 'none',
+      voices: sfx.voices, calls: calls, attempts: attempts,
+      skipped: sfx.skipped, errors: sfx.errors, lastError: sfx.lastError, lastPlayed: sfx.lastPlayed,
+      masterGain: sfx.master ? sfx.master.gain.value : null,
+      build: Object.keys(SFX_BUILD)
+    };
+  }
+
   function defaultMeta() {
     return {
       title: '2026 연말시상식',
@@ -308,15 +666,31 @@
       screenLine: '올해의 주인공 상',
       currentAward: 0,
       awards: [
-        { id: 'a1', name: '올해의 주인공 상', winner: '우리 모두', comment: '함께라서 빛났던 한 해였어요!' },
-        { id: 'a2', name: '최고의 순간 상', winner: '무대 위의 그 순간', comment: '심장이 두근거렸던 최고의 순간' },
-        { id: 'a3', name: '따뜻한 한마디 상', winner: '다정한 관객', comment: '한마디가 오래 남는 따뜻함' },
-        { id: 'a4', name: '베스트 드레서 상', winner: '반짝이는 그대', comment: '오늘 밤 가장 눈부신 스타일' }
+        { id: 'a1', name: '올해의 주인공 상', winner: '우리 모두', comment: '함께라서 빛났던 한 해였어요!', candidates: [] },
+        { id: 'a2', name: '최고의 순간 상', winner: '무대 위의 그 순간', comment: '심장이 두근거렸던 최고의 순간', candidates: [] },
+        { id: 'a3', name: '따뜻한 한마디 상', winner: '다정한 관객', comment: '한마디가 오래 남는 따뜻함', candidates: [] },
+        { id: 'a4', name: '베스트 드레서 상', winner: '반짝이는 그대', comment: '오늘 밤 가장 눈부신 스타일', candidates: [] }
       ],
       gift: { title: '웰컴 기프트', message: '함께해 주셔서 진심으로 고마워요! 오늘 밤을 즐겨 주세요 ♡', allowGiftDownload: false, image: '' },
       screen: { kind: 'title', youtubeUrl: '', youtubeId: '', gsheetUrl: '', discordUrl: '', slides: [], slideIndex: 0 },
-      mcUids: []
+      mcUids: [],
+      result: null,
+      announce: null,
+      cursor: -1
     };
+  }
+  /* v2.1 — 후보 입력(쉼표·줄바꿈 구분 · 배열도 허용) 정리: 최대 12명 × 40자, 공백·중복 제거 */
+  function parseCandidates(input) {
+    var out = [];
+    function push(x) {
+      var s = String(x == null ? '' : x).trim().replace(/\s+/g, ' ').slice(0, 40);
+      if (!s || out.length >= 12) return;
+      if (out.indexOf(s) >= 0) return;
+      out.push(s);
+    }
+    if (Array.isArray(input)) input.forEach(push);
+    else if (typeof input === 'string') input.split(/[,\n\uFF0C\u3001]+/).forEach(push);
+    return out;
   }
   function normalizeMeta(raw) {
     var def = defaultMeta();
@@ -329,7 +703,8 @@
           id: String(a.id || ('a' + (i + 1) + uidShort())).slice(0, 40),
           name: String(a.name || '').slice(0, 60),
           winner: String(a.winner || '').slice(0, 60),
-          comment: String(a.comment || '').slice(0, 120)
+          comment: String(a.comment || '').slice(0, 120),
+          candidates: parseCandidates(a.candidates)
         });
       });
     } else {
@@ -350,8 +725,37 @@
         image: typeof g.image === 'string' && (g.image.indexOf('data:image/') === 0 || g.image.indexOf('assetref:') === 0) ? g.image : ''
       },
       screen: normScreen(raw.screen),
-      mcUids: []
+      mcUids: [],
+      result: null,
+      announce: null,
+      cursor: -1
     };
+    /* v2.1 — 두구두구 발표 상태 + 목록 순서 커서 (위에서부터 순서대로) */
+    if (raw.announce && typeof raw.announce === 'object') {
+      var anName = String(raw.announce.name || '').slice(0, 60);
+      var anCands = parseCandidates(raw.announce.candidates);
+      if (anName || anCands.length) {
+        out.announce = {
+          index: 0, name: anName, candidates: anCands,
+          ts: Math.max(0, Math.round(Number(raw.announce.ts) || 0))
+        };
+      }
+    }
+    var curIn = Number(raw.cursor);
+    out.cursor = (isFinite(curIn) && curIn >= 0) ? Math.round(curIn) : -1;
+    /* v2.1 — 다음 수여/발표·기본 스크린 전까지 스크린에 고정되는 마지막 수상 결과 */
+    if (raw.result && typeof raw.result === 'object') {
+      var rAward = String(raw.result.award || '').slice(0, 60);
+      var rWinner = String(raw.result.winner || '').slice(0, 60);
+      if (rAward || rWinner) {
+        out.result = {
+          kind: raw.result.kind === 'award' ? 'award' : 'give',
+          award: rAward, winner: rWinner,
+          message: String(raw.result.message || '').slice(0, 120),
+          ts: Math.max(0, Math.round(Number(raw.result.ts) || 0))
+        };
+      }
+    }
     if (Array.isArray(raw.mcUids)) {
       raw.mcUids.forEach(function (u) {
         u = String(u == null ? '' : u).slice(0, 64);
@@ -360,6 +764,8 @@
     }
     if (!out.awards.length) out.currentAward = 0;
     else out.currentAward = clamp(Math.round(Number(out.currentAward) || 0), 0, out.awards.length - 1);
+    if (out.announce) out.announce.index = clamp(Math.round(Number(raw.announce.index) || 0), 0, Math.max(0, out.awards.length - 1));
+    if (out.cursor >= out.awards.length) out.cursor = out.awards.length ? out.awards.length - 1 : -1;
     if (!out.screenLine) out.screenLine = currentAwardName();
     return out;
   }
@@ -462,6 +868,8 @@
       return { id: String(g.id), name: String(g.name || '손님').slice(0, 16), avatar: SPRITE_MAP[g.avatar] ? g.avatar : 'nekonin001', text: String(g.text).slice(0, 120), ts: Number(g.ts) || Date.now() };
     }).slice(-150) : [];
     giftClaimed = lsGet(LS.claimed, false) === true;
+    sfx.on = lsGet(LS.sfx, true) !== false;
+    if (rawSfxIsOff()) sfx.on = false;
     /* 기프트 이미지·슬라이드가 localStorage 용량 때문에 비어 있으면 IndexedDB 백업에서 복원 시도 */
     if (meta.gift.image === '') {
       idbGet('gift_image').then(function (v) {
@@ -740,52 +1148,12 @@
       podiumSpeech = { text: text, until: Date.now() + 6000 };
       screenFlash = { kind: 'award', award: a.name || '', winner: a.winner || '', message: a.comment || '', until: Date.now() + 8000 };
     }
+    /* v2.1 — 수상 발표 팡파르 (원격 수신도 함께 · 쓰로틀 적용) */
+    sfxPlay('award', { remote: !!remote });
     if (remote && a) showToast(t('toast.awardRemote', { name: a.name || '' }), 3200);
   }
-  /* v2.0 — 고정 문구 대신 직접 입력하는 수상 소감 팝업 */
-  function acceptanceSpeech(text) {
-    if (typeof text === 'string' && text.trim()) return giveSpeech(text);
-    openSpeechModal();
-    return true;
-  }
-  function openSpeechModal() {
-    modalState.speechDraft = '';
-    openModal('speech');
-  }
-  function renderSpeechModal() {
-    var html = modalHeader('🎤 ' + esc(t('speech.title')));
-    html += '<div class="modal-body"><p class="modal-sub">' + esc(t('speech.sub')) + '</p>';
-    html += '<div class="field"><label for="speechInput">' + esc(t('speech.label')) + '</label>';
-    html += '<input id="speechInput" class="input" type="text" maxlength="120" autocomplete="off" placeholder="' + esc(t('speech.ph')) + '" value="' + esc(modalState.speechDraft || '') + '"></div>';
-    html += '<p class="admin-note">' + esc(t('speech.note')) + '</p></div>';
-    html += '<div class="modal-foot"><button type="button" class="btn ghost" id="speechCancel">' + esc(t('common.close')) + '</button>';
-    html += '<button type="button" class="btn primary" id="speechSend">🎤 ' + esc(t('speech.send')) + '</button></div>';
-    dom.modalPanel.innerHTML = html;
-    bindModalClose();
-    var inp = $('speechInput');
-    try { inp.focus(); } catch (e) {}
-    inp.addEventListener('input', function () { modalState.speechDraft = inp.value; });
-    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitSpeech(); } });
-    $('speechCancel').addEventListener('click', closeModal);
-    $('speechSend').addEventListener('click', submitSpeech);
-    function submitSpeech() {
-      var text = (inp.value || '').trim();
-      giveSpeech(text || t('speech.default'));
-      closeModal();
-    }
-  }
-  function giveSpeech(text) {
-    text = String(text == null ? '' : text).trim().slice(0, 120) || t('speech.default');
-    var idn = myChatIdentity();
-    var now = Date.now();
-    var entry = { id: 's-' + now.toString(36) + '-' + uidShort(), kind: 'speech', uid: idn.uid, nick: idn.nick, avatar: idn.avatar, text: text, ts: now, _at: now };
-    player.bubble = text.slice(0, 60); player.bubbleAt = now;
-    player.speech = text; player.speechUntil = now + 7000;
-    pushChatEntry(entry);
-    playSpeechFx(entry, false);
-    if (window.AwardsOnline && window.AwardsOnline.requestPresence) window.AwardsOnline.requestPresence();
-    return true;
-  }
+  /* v2.1 — 수상 소감 전용 팝업/버튼은 제거됐습니다. (하단 채팅 입력창이 바로 말풍선·채팅을 보냅니다)
+     원격 호스트가 보낸 과거 kind:'speech' 로그가 들어오는 경우를 위해 연출(playSpeechFx)만 유지 */
   function playSpeechFx(entry, remote) {
     var now = Date.now();
     var uid = entry.uid || 'local';
@@ -795,27 +1163,58 @@
     spawnConfetti(390, 330, 30);
     spawnConfetti(570, 330, 30);
     spotlightBoost = 2.9;
+    sfxPlay('speech', { remote: !!remote });
     if (remote) showToast(t('toast.speechRemote', { name: entry.nick || '' }), 3000);
   }
+  /* v2.1 — 무대 스크린 클릭/발표: 목록 위에서부터 순서대로 '두구두구' 공개 (빵파레 X · 수상자 아직 안 뜸) */
   function announceAward(idx) {
     if (!meta.awards.length) { showToast(t('toast.noAwards')); return false; }
+    if (!amIMc()) { showToast(t('screen.onlyMc')); return false; }
     idx = ((Math.round(Number(idx) || 0) % meta.awards.length) + meta.awards.length) % meta.awards.length;
-    meta.currentAward = idx;
-    meta.screenLine = meta.awards[idx].name || '';
-    commitMeta();
-    playAwardFx(idx, false);
     var a = meta.awards[idx];
-    showToast(t('toast.awardNext', { name: a.name, winner: a.winner || '—' }), 3400);
-    if (window.AwardsOnline && window.AwardsOnline.isConnected && window.AwardsOnline.isConnected() && window.AwardsOnline.isOwner()) {
-      var fx = { id: 'fx-' + Date.now() + '-' + uidShort(), kind: 'award', awardIndex: idx, ts: Date.now() };
-      lastLocalFxId = fx.id;
-      window.AwardsOnline.triggerFx(fx);
-    }
+    var now = Date.now();
+    var fx = {
+      id: 'fx-' + now + '-' + uidShort(), kind: 'announce', awardIndex: idx,
+      name: a.name || '', candidates: (a.candidates || []).slice(0, 12), ts: now
+    };
+    meta.currentAward = idx;
+    meta.cursor = idx;
+    meta.screenLine = a.name || '';
+    meta.result = null;                      /* 이전 수상 결과 고정은 새 발표로 교체 */
+    meta.announce = { index: idx, name: fx.name, candidates: fx.candidates.slice(), ts: now };
+    commitMeta();
+    applyAnnounceFx(fx, false);
+    pushMyFx(fx);
     return true;
   }
   function announceNextAward() {
     if (!meta.awards.length) { showToast(t('toast.noAwards')); return false; }
-    return announceAward(((meta.currentAward || 0) + 1) % meta.awards.length);
+    if (!amIMc()) { showToast(t('screen.onlyMc')); return false; }
+    var n = meta.awards.length;
+    var cur = (typeof meta.cursor === 'number' && meta.cursor >= 0) ? meta.cursor : -1;
+    return announceAward((cur + 1) % n);
+  }
+  /* 두구두구 발표 연출 (로컬·원격 공용): 스크린 공개 상태 + 드럼롤 + 토스트. 수상자 이름은 아직 표시하지 않음 */
+  function applyAnnounceFx(fx, remote) {
+    var now = Date.now();
+    var idx = clamp(Number(fx.awardIndex) || 0, 0, Math.max(0, meta.awards.length - 1));
+    var name = fx.name != null ? String(fx.name) : ((meta.awards[idx] && meta.awards[idx].name) || '');
+    var cands = Array.isArray(fx.candidates) ? parseCandidates(fx.candidates) : parseCandidates((meta.awards[idx] && meta.awards[idx].candidates) || []);
+    meta.currentAward = idx;
+    meta.cursor = idx;
+    meta.screenLine = name;
+    meta.result = null;
+    screenFlash = null;                      /* 두구두구 발표는 남아 있는 수상 플래시를 즉시 대체 */
+    meta.announce = { index: idx, name: name, candidates: cands.slice(0, 12), ts: now };
+    persistMeta();
+    updateAllMetaUI();
+    if (stageViewOpen) refreshStageView();
+    /* 방장이 지정 MC 의 발표를 받으면 keys.meta 로 전원·새 접속자에게 동기화 */
+    if (remote && isHostOnline() && onlineStatus.joined) commitMeta({ silentAdmin: true });
+    podiumSpeech = { text: '🥁 ' + name + ' …', until: now + 5000 };
+    spotlightBoost = Math.max(spotlightBoost, 1.6);
+    sfxPlay('announce', { remote: !!remote });
+    showToast(remote ? t('toast.announceRemote', { name: name }) : t('toast.announce', { name: name }), 3000);
   }
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -838,16 +1237,110 @@
     var mc = (meta && meta.mcUids) || [];
     return !!onlineStatus.uid && mc.indexOf(onlineStatus.uid) >= 0;
   }
+  /* v2.1 — 닉네임 가드: 빈값·기본값(손님/게스트/GUEST)은 유효 닉네임을 덮어쓰지 못한다 */
+  function isValidNick(n) {
+    var s = String(n == null ? '' : n).trim();
+    if (!s) return false;
+    if (s === '손님' || s === '게스트' || s.toLowerCase() === 'guest') return false;
+    return true;
+  }
+  function rememberNick(uid, nick) {
+    if (!uid) return '';
+    if (isValidNick(nick)) { nickCache[uid] = String(nick).trim().slice(0, 16); return nickCache[uid]; }
+    return nickCache[uid] || '';
+  }
   function nickOfUid(uid) {
     if (!uid) return '';
-    if (uid === myUid() || uid === 'local') return profile.nickname || t('ticket.guest');
-    for (var i = 0; i < peers.length; i++) if (peers[i].uid === uid) return peers[i].nick;
-    return t('ticket.guest');
+    if (uid === myUid() || uid === 'local') return isValidNick(profile.nickname) ? profile.nickname : (nickCache[uid] || '');
+    for (var i = 0; i < peers.length; i++) {
+      if (peers[i].uid === uid) { var n = rememberNick(uid, peers[i].nick); if (n) return n; }
+    }
+    return nickCache[uid] || '';
   }
   function updateMcUi() {
     var mc = amIMc();
     if (dom.giveBtn) dom.giveBtn.classList.toggle('hidden', !mc);
     if (dom.svGiveBtn) dom.svGiveBtn.classList.toggle('hidden', !mc);
+    if (dom.svResetBtn) dom.svResetBtn.classList.toggle('hidden', !mc);
+    if (dom.svCtlBtn) dom.svCtlBtn.classList.toggle('hidden', !mc);
+  }
+  /* ── v2.1 — 🎛️ 스크린 조작 간편 패널 (방장·지정 MC 전용): 부문 버튼 한 번으로 두구두구 공개 / 첫 메인화면 / 상 건네기 ── */
+  function openScreenCtlModal() {
+    if (!amIMc()) { showToast(t('give.noPerm')); return false; }
+    openModal('screenCtl');
+    return true;
+  }
+  function renderScreenCtlModal() {
+    var html = modalHeader('🎛️ ' + esc(t('screenCtl.title')));
+    html += '<div class="modal-body"><p class="modal-sub">' + esc(t('screenCtl.sub')) + '</p>';
+    var nowTxt = meta.announce ? ('🥁 ' + (meta.announce.name || '')) : (meta.result ? ('🏆 ' + (meta.result.award || '') + ' — ' + (meta.result.winner || '')) : t('screen.empty'));
+    html += '<p class="admin-note" id="ctlNow">' + esc(t('screenCtl.now')) + ': <b style="color:var(--gold-l)">' + esc(nowTxt) + '</b></p>';
+    html += '<div class="ctl-grid" id="ctlAwardList">';
+    if (!meta.awards.length) html += '<div class="award-empty">' + esc(t('admin.awards.empty')) + '</div>';
+    meta.awards.forEach(function (a, idx) {
+      var cur = meta.announce && meta.announce.index === idx;
+      html += '<button type="button" class="btn sm' + (cur ? ' primary' : ' ghost') + ' ctl-award" data-ctl-award="' + idx + '"><span class="ctl-num">' + (idx + 1) + '</span>🥁 ' + esc(a.name || ('부문 ' + (idx + 1))) + '</button>';
+    });
+    html += '</div>';
+    html += '<div class="ctl-actions">';
+    html += '<button type="button" class="btn sm ghost" id="ctlResetBtn">🔄 ' + esc(t('screenCtl.reset')) + '</button>';
+    html += '<button type="button" class="btn sm primary" id="ctlGiveBtn">🏆 ' + esc(t('screenCtl.give')) + '</button>';
+    html += '</div>';
+    html += '<p class="admin-note">' + esc(t('screenCtl.note')) + '</p></div>';
+    html += '<div class="modal-foot"><button type="button" class="btn ghost" id="ctlCloseBtn">' + esc(t('common.close')) + '</button></div>';
+    dom.modalPanel.innerHTML = html;
+    bindModalClose();
+    dom.modalPanel.querySelectorAll('[data-ctl-award]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var idx = Number(b.getAttribute('data-ctl-award')) || 0;
+        closeModal();                 /* 스크린이 보이도록 닫고 바로 두구두구 공개 */
+        announceAward(idx);
+      });
+    });
+    var rb = $('ctlResetBtn');
+    if (rb) rb.addEventListener('click', function () { closeModal(); resetScreen(); });
+    var gb = $('ctlGiveBtn');
+    if (gb) gb.addEventListener('click', function () { openGiveAwardModal(); });
+    var cb = $('ctlCloseBtn');
+    if (cb) cb.addEventListener('click', closeModal);
+  }
+  /* ── v2.1 — 스크린 수상 결과 고정 · 🔄 기본 스크린 (방장·MC 전용) ── */
+  function setScreenResultLocal(kind, award, winner, message) {
+    meta.result = {
+      kind: kind === 'award' ? 'award' : 'give',
+      award: String(award || '').slice(0, 60),
+      winner: String(winner || '').slice(0, 60),
+      message: String(message || '').slice(0, 120),
+      ts: Date.now()
+    };
+    meta.announce = null;                    /* 상 건네기 결과가 두구두구 발표 화면을 대체 */
+  }
+  function applyScreenResetLocal() {
+    meta.result = null;
+    meta.announce = null;
+    meta.cursor = -1;                        /* 다음 스크린 클릭은 다시 목록 맨 위부터 */
+    screenFlash = null;
+    podiumSpeech = null;                     /* 수상 결과 말풍선·스포트라이트 강조도 함께 해제 */
+    spotlightBoost = 0;
+    if (meta.screen) meta.screen.kind = 'title';
+    persistMeta();
+    updateAllMetaUI();
+    if (stageViewOpen) refreshStageView();
+  }
+  /* 🔄 기본 스크린 — 방장·지정 MC 전용. 수상 결과 고정을 해제하고 기본 타이틀 화면으로 되돌린다 */
+  function resetScreen(opts) {
+    if (!amIMc()) { showToast(t('give.noPerm')); return false; }
+    opts = opts || {};
+    applyScreenResetLocal();
+    if (isHostOnline()) {
+      commitMeta({ silentAdmin: true });              /* 방장: keys.meta 갱신 → 전원 동기화 */
+    }
+    /* 방장·지정 MC 모두 fx 로 알림: 접속자들의 남은 수상 플래시·배너도 즉시 지운다 */
+    if (window.AwardsOnline && window.AwardsOnline.isConnected && window.AwardsOnline.isConnected()) {
+      pushMyFx({ id: 'fx-' + Date.now() + '-' + uidShort(), kind: 'resetScreen', ts: Date.now() });
+    }
+    if (!opts.silent) showToast(t('screen.resetDone'), 2200);
+    return true;
   }
   function pushMyFx(fx) {
     if (!fx || !fx.id) return;
@@ -858,15 +1351,17 @@
   }
   /* ── 채팅 · 수상 소감 · 축하 공지 로그 ── */
   function myChatIdentity() {
+    var mu = myUid();
     return {
-      uid: myUid() || 'local',
-      nick: (profile.nickname || t('ticket.guest')).slice(0, 16),
+      uid: mu || 'local',
+      nick: (isValidNick(profile.nickname) ? profile.nickname : (nickCache[mu || 'local'] || t('ticket.guest'))).slice(0, 16),
       avatar: profile.avatar || 'nekonin001'
     };
   }
   function pushChatEntry(entry) {
     if (!entry || !entry.id) return false;
     if (chatSeenIds[entry.id]) return false;
+    rememberNick(entry.uid, entry.nick);
     chatSeenIds[entry.id] = true;
     if (entry._at == null) entry._at = Date.now();
     chatLog.push(entry);
@@ -893,6 +1388,7 @@
       list.forEach(function (m) {
         if (!m || !m.id) return;
         remoteIds[m.id] = true;
+        if (m.uid) { var ck = rememberNick(m.uid, m.nick); if (ck && !isValidNick(m.nick)) m = { id: m.id, kind: m.kind, uid: m.uid, nick: ck, avatar: m.avatar, text: m.text, ts: m.ts }; }
         var local = null;
         for (var i = 0; i < chatLog.length; i++) if (chatLog[i].id === m.id) { local = chatLog[i]; break; }
         merged.push(local || { id: m.id, kind: m.kind, uid: m.uid, nick: m.nick, avatar: m.avatar, text: m.text, ts: m.ts, _at: Date.now() });
@@ -961,7 +1457,7 @@
           var bd2 = document.createElement('span'); bd2.className = 'chat-badge award'; bd2.textContent = '🏆 ' + t('chat.awardBadge');
           metaEl.appendChild(bd2);
         }
-        var nm = document.createElement('span'); nm.className = 'chat-nick'; nm.textContent = c.nick || '손님';
+        var nm = document.createElement('span'); nm.className = 'chat-nick'; nm.textContent = rememberNick(c.uid, c.nick) || c.nick || '손님';
         var tm = document.createElement('span'); tm.className = 'chat-time'; tm.textContent = fmtGbTime(c._at || c.ts);
         metaEl.appendChild(nm); metaEl.appendChild(tm);
         var tx = document.createElement('div'); tx.className = 'chat-text'; tx.textContent = c.text;
@@ -992,18 +1488,31 @@
     var now = Date.now();
     var text = r.emoji + ' ' + r.text;
     player.bubble = text.slice(0, 60); player.bubbleAt = now; player.bounceAt = now;
-    pushMyFx({ id: 'fx-' + now + '-' + uidShort(), kind: 'reaction', emoji: r.emoji, text: r.text, ts: now });
+    sfxPlay(SFX_REACT_KEYS[idx] || 'react0', { remote: false });
+    /* v2.1 — 무대 보기 중이면 누가 무엇을 눌렀는지 플로팅 배지로도 보여줌 */
+    addStageReaction(isValidNick(profile.nickname) ? profile.nickname : (nickCache[myUid()] || t('ticket.guest')), r.emoji, r.text, true);
+    pushMyFx({ id: 'fx-' + now + '-' + uidShort(), kind: 'reaction', emoji: r.emoji, text: r.text, nick: isValidNick(profile.nickname) ? profile.nickname : '', ts: now });
     if (window.AwardsOnline && window.AwardsOnline.requestPresence) window.AwardsOnline.requestPresence();
     return true;
   }
   function applyReactionFx(fx) {
     var uid = fx._by || '';
     if (uid && uid === myUid()) return;
+    if (uid && isValidNick(fx.nick)) rememberNick(uid, fx.nick);
     var text = String(fx.emoji || '') + ' ' + String(fx.text || '');
     var now = Date.now();
     for (var i = 0; i < peers.length; i++) {
       if (peers[i].uid === uid) {
         peers[i].bubble = text.slice(0, 60); peers[i].bubbleAt = now; peers[i].bubbleRecvAt = now; peers[i].bounceAt = now;
+        break;
+      }
+    }
+    /* v2.1 — 무대 보기 플로팅 리액션 배지 (닉네임은 uid 캐시에서) */
+    addStageReaction(nickOfUid(uid) || (isValidNick(fx.nick) ? fx.nick : '') || '손님', fx.emoji, fx.text, false);
+    /* v2.1 — 원격 감정표현도 같은 효과음 (이모지로 종류 판별 · 쓰로틀) */
+    for (var j = 0; j < REACTIONS.length; j++) {
+      if (REACTIONS[j].emoji === fx.emoji || REACTIONS[j].text === fx.text) {
+        sfxPlay(SFX_REACT_KEYS[j], { remote: true });
         break;
       }
     }
@@ -1024,6 +1533,7 @@
     var x1 = 480 + (Math.random() * 120 - 60), y1 = 322 + Math.random() * 26;
     var fx = { id: 'fx-' + now + '-' + uidShort(), kind: 'throw', item: item, x0: Math.round(x0), y0: Math.round(y0), x1: Math.round(x1), y1: Math.round(y1), ts: now };
     addProjectile({ id: fx.id, item: item, x0: x0, y0: y0, x1: x1, y1: y1, t0: now, dur: 760, arc: 170 });
+    sfxPlay(item === 'tomato' ? 'throwTomato' : 'throwFlower', { remote: false });
     pushMyFx(fx);
     return true;
   }
@@ -1055,7 +1565,9 @@
     /* 축하 한마디 */
     html += '<div class="field"><label for="giveAwardMsg">' + esc(t('give.message')) + '</label><input id="giveAwardMsg" class="input" type="text" maxlength="80" autocomplete="off" placeholder="' + esc(t('give.messagePh')) + '" value="' + esc(d.message) + '"></div>';
     html += '<p class="admin-note">' + esc(t('give.note')) + '</p></div>';
-    html += '<div class="modal-foot"><button type="button" class="btn ghost" id="giveCancel">' + esc(t('common.close')) + '</button>';
+    html += '<div class="modal-foot"><button type="button" class="btn ghost foot-left" id="giveCtlBtn">🎛️ ' + esc(t('screenCtl.btn')) + '</button>';
+    html += '<button type="button" class="btn ghost" id="giveResetBtn">🔄 ' + esc(t('screen.reset')) + '</button>';
+    html += '<button type="button" class="btn ghost" id="giveCancel">' + esc(t('common.close')) + '</button>';
     html += '<button type="button" class="btn primary" id="giveSubmit">🏆 ' + esc(t('give.send')) + '</button></div>';
     dom.modalPanel.innerHTML = html;
     bindModalClose();
@@ -1071,6 +1583,12 @@
     });
     cus.addEventListener('input', function () { d.awardCustom = cus.value; });
     msg.addEventListener('input', function () { d.message = msg.value; });
+    var grb = $('giveResetBtn');
+    if (grb) grb.addEventListener('click', function () {
+      if (resetScreen()) { modalState.giveDraft = null; closeModal(); }
+    });
+    var gcb = $('giveCtlBtn');
+    if (gcb) gcb.addEventListener('click', function () { modalState.giveDraft = null; openScreenCtlModal(); });
     $('giveCancel').addEventListener('click', closeModal);
     $('giveSubmit').addEventListener('click', function () {
       d.targetUid = selT.value; d.awardSel = selA.value; d.awardCustom = cus.value; d.message = msg.value;
@@ -1089,8 +1607,13 @@
     var targetUid = String(opts.targetUid || '');
     var targetNick = t('give.stageTarget');
     if (targetUid) {
-      if (targetUid === 'local' || targetUid === myUid()) { targetUid = myUid() || 'local'; targetNick = profile.nickname || t('ticket.guest'); }
-      else { targetNick = nickOfUid(targetUid) || opts.targetNick || t('ticket.guest'); }
+      if (targetUid === 'local' || targetUid === myUid()) {
+        targetUid = myUid() || 'local';
+        targetNick = isValidNick(profile.nickname) ? profile.nickname : (nickCache[targetUid] || t('ticket.guest'));
+      } else {
+        /* v2.1 — 닉네임 캐시 우선: 상대가 창을 내려 presence가 잠시 비어도 '게스트/GUEST'로 덮지 않는다 */
+        targetNick = nickOfUid(targetUid) || (isValidNick(opts.targetNick) ? opts.targetNick : '') || t('ticket.guest');
+      }
     }
     var award = String(opts.award || '').trim().slice(0, 60) || (meta.awards[0] ? meta.awards[0].name : t('give.defaultAward'));
     var message = String(opts.message || '').trim().slice(0, 80);
@@ -1108,14 +1631,22 @@
   }
   function playGiveFx(fx, remote) {
     var now = Date.now();
-    screenFlash = { kind: 'give', award: fx.award || '', winner: fx.targetNick || t('give.stageTarget'), message: fx.message || '', until: now + 9000 };
+    var winner = fx.targetNick || t('give.stageTarget');
+    if (fx.targetUid) rememberNick(fx.targetUid, fx.targetNick);
+    screenFlash = { kind: 'give', award: fx.award || '', winner: winner, message: fx.message || '', until: now + 9000 };
     spawnConfetti(480, 250, 150, true);
     spawnConfetti(330, 330, 40, true);
     spawnConfetti(630, 330, 40, true);
     spotlightBoost = 2.9;
-    podiumSpeech = { text: '🏆 ' + (fx.award || '') + ' — ' + (fx.targetNick || '') + (fx.message ? ' · ' + fx.message : ''), until: now + 8000 };
+    podiumSpeech = { text: '🏆 ' + (fx.award || '') + ' — ' + winner + (fx.message ? ' · ' + fx.message : ''), until: now + 8000 };
     if (fx.targetUid) trophies[fx.targetUid] = { award: fx.award || '', until: now + 12000 };
-    showToast(remote ? t('toast.giveRemote', { award: fx.award || '', name: fx.targetNick || '' }) : t('toast.giveDone', { award: fx.award || '', name: fx.targetNick || '' }), 3400);
+    /* v2.1 — 수상 결과를 스크린에 고정: 플래시·컨페티가 차분해진 뒤에도 다음 수여/발표·기본 스크린 전까지 유지 */
+    setScreenResultLocal('give', fx.award || '', winner, fx.message || '');
+    if (isHostOnline()) commitMeta({ silentAdmin: true });   /* 방장: keys.meta 로 전원·새 접속자에게 동기화 */
+    else { persistMeta(); updateAllMetaUI(); }                  /* 게스트/지정 MC: 로컬 즉시 표시(원격 메타 도착 시 확인) */
+    /* v2.1 — 🏆 수상 팡파르: 상 받는 순간(본인·타인·모든 접속자 화면)에 정확히 1번 */
+    sfxPlay('give', { remote: !!remote });
+    showToast(remote ? t('toast.giveRemote', { award: fx.award || '', name: winner }) : t('toast.giveDone', { award: fx.award || '', name: winner }), 3400);
   }
   /* ── 🎤 사회자(MC) 지정/해제 — 방장 전용 ── */
   function toggleMc(uid) {
@@ -1124,7 +1655,7 @@
     if (!uid || uid === onlineStatus.owner) return false;
     if (!meta.mcUids) meta.mcUids = [];
     var i = meta.mcUids.indexOf(uid);
-    var nm = nickOfUid(uid);
+    var nm = nickOfUid(uid) || '손님';
     if (i >= 0) { meta.mcUids.splice(i, 1); showToast(t('mc.revoked', { name: nm })); }
     else { meta.mcUids.push(uid); showToast(t('mc.granted', { name: nm })); }
     commitMeta({ silentAdmin: true });
@@ -1132,6 +1663,94 @@
     updateOnlineModalLive();
     return true;
   }
+  /* ── v2.1 — 📺 무대 보기 플로팅 리액션 배지 (누가 무엇을 눌렀는지 이모지+한마디+닉네임) ── */
+  function addStageReaction(nick, emoji, text, isMe) {
+    if (!stageViewOpen || !dom.svReactions) return false;
+    var now = Date.now();
+    var item = { id: 'r' + now + '-' + Math.floor(Math.random() * 100000), nick: String(nick || '손님').slice(0, 16), emoji: String(emoji || ''), text: String(text || ''), me: !!isMe, until: now + 2600 };
+    svReactions.push(item);
+    if (svReactions.length > 8) svReactions.shift();
+    var el = document.createElement('div');
+    el.className = 'sv-react-badge' + (isMe ? ' me' : '');
+    el.setAttribute('data-react-id', item.id);
+    var e1 = document.createElement('span'); e1.className = 'svr-emoji'; e1.textContent = item.emoji;
+    var e2 = document.createElement('span'); e2.className = 'svr-text'; e2.textContent = item.text;
+    var e3 = document.createElement('span'); e3.className = 'svr-nick'; e3.textContent = item.nick;
+    el.appendChild(e1); el.appendChild(e2); el.appendChild(e3);
+    dom.svReactions.appendChild(el);
+    while (dom.svReactions.children.length > 8) dom.svReactions.removeChild(dom.svReactions.firstChild);
+    setTimeout(function () {
+      try { if (el.parentNode) el.parentNode.removeChild(el); } catch (e) {}
+      for (var i = svReactions.length - 1; i >= 0; i--) if (svReactions[i].id === item.id) svReactions.splice(i, 1);
+    }, 2700);
+    return true;
+  }
+
+  /* ── v2.1 — YouTube 미니 BGM 바 · 🎬 영상 창(팝업 모달) · 한 번에 플레이어 1개만 재생 ── */
+  function ytEmbedUrl(id, extra) {
+    return 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?mute=0&rel=0&playsinline=1&modestbranding=1' + (extra || '');
+  }
+  function bgmYtId() {
+    if (screenKind() !== 'youtube') return '';
+    return screenCfg().youtubeId || parseYouTubeId(screenCfg().youtubeUrl) || '';
+  }
+  function updateBgmBar() {
+    if (!dom.bgmBar) return;
+    dom.bgmBar.classList.toggle('bgm-collapsed', !!bgm.collapsed);
+    if (dom.bgmToggleBtn) {
+      dom.bgmToggleBtn.textContent = bgm.collapsed ? '▸' : '▾';
+      dom.bgmToggleBtn.setAttribute('aria-expanded', bgm.collapsed ? 'false' : 'true');
+    }
+    if (dom.bgmPlayHint) dom.bgmPlayHint.classList.toggle('off', !!bgm.hintHidden || !!bgm.collapsed);
+    if (dom.bgmLabel) dom.bgmLabel.textContent = bgm.collapsed ? '🎵' : ('🎵 ' + t('bgm.label'));
+  }
+  /* 미니 BGM 바: 맵에서 YouTube 화면일 때만 노출 · 무대 보기/영상 창이 열려 있으면 pip만 잠시 정지 */
+  function syncBgmBar() {
+    if (!dom.bgmBar) return;
+    var id = bgmYtId();
+    if (bgm.id !== id) { bgm.id = id; bgm.closed = false; bgm.hintHidden = false; }
+    var showBar = currentScreen === 'map' && !!id && !bgm.closed;
+    dom.bgmBar.classList.toggle('hidden', !showBar);
+    if (!showBar) {
+      if (bgm.sig !== 'stop') { bgm.sig = 'stop'; try { dom.bgmFrame.removeAttribute('src'); } catch (e) {} }
+      return;
+    }
+    var mode = (stageViewOpen || videoModalOpen) ? 'off' : 'on';
+    var sig = id + ':' + mode;
+    if (bgm.sig !== sig) {
+      bgm.sig = sig;
+      try {
+        if (mode === 'on') { dom.bgmFrame.src = ytEmbedUrl(id, ''); bgm.hintHidden = false; }
+        else dom.bgmFrame.removeAttribute('src');
+      } catch (e) {}
+    }
+    updateBgmBar();
+  }
+  function openVideoModal(vid) {
+    vid = vid || bgmYtId();
+    if (!vid) return false;
+    if (modalState.open) closeModal();
+    videoModalOpen = true;
+    /* 뒤에서 무대 보기 svFrame / 미니 pip 가 같이 재생되지 않도록 정지 */
+    if (dom.svMedia) { dom.svMedia.innerHTML = ''; dom.svMedia.setAttribute('data-sig', ''); }
+    syncBgmBar();
+    openModal('video');
+    return true;
+  }
+  function renderVideoModal() {
+    var vid = bgmYtId();
+    if (!vid) { closeModal(); return; }
+    var html = modalHeader('🎬 ' + esc(t('stageView.ytPop')));
+    html += '<div class="modal-body"><div class="yt-pop-wrap"><iframe id="ytPopFrame" class="yt-pop-frame" src="' + esc(ytEmbedUrl(vid, '&autoplay=1')) + '" title="YouTube" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>';
+    html += '<p class="admin-note">' + esc(t('stageView.ytPopNote')) + '</p></div>';
+    html += '<div class="modal-foot"><a class="btn sm ghost foot-left" id="videoOpenYt" href="https://www.youtube.com/watch?v=' + esc(encodeURIComponent(vid)) + '" target="_blank" rel="noopener noreferrer">↗ ' + esc(t('stageView.ytOpen')) + '</a>';
+    html += '<button type="button" class="btn primary" id="videoCloseBtn">✕ ' + esc(t('common.close')) + '</button></div>';
+    dom.modalPanel.innerHTML = html;
+    bindModalClose();
+    var cb = $('videoCloseBtn');
+    if (cb) cb.addEventListener('click', closeModal);
+  }
+
   /* ── 📺 무대 보기 오버레이 ── */
   function openStageView() {
     if (currentScreen !== 'map') return false;
@@ -1144,6 +1763,7 @@
     stageViewSize = { w: 0, h: 0, dpr: 0 };
     refreshStageView();
     drawStageViewNow();
+    syncBgmBar();                       /* v2.1 — 미니 BGM pip 정지(중복 재생 방지) 후 무대 보기 iframe 이 재생 */
     return true;
   }
   function closeStageView() {
@@ -1152,7 +1772,10 @@
     if (dom.stageView) dom.stageView.classList.add('hidden');
     document.body.classList.remove('stage-view-open');
     if (dom.svMedia) { dom.svMedia.innerHTML = ''; dom.svMedia.setAttribute('data-sig', ''); }
+    if (dom.svReactions) dom.svReactions.innerHTML = '';
+    svReactions = [];
     mediaHintHidden = false;
+    syncBgmBar();                       /* v2.1 — 무대 보기 닫으면 메인 맵 미니 BGM 바 복귀 */
   }
   function drawStageViewNow() { try { drawStageView(lastFrameT || performance.now()); } catch (e) {} }
   function refreshStageView() {
@@ -1178,9 +1801,19 @@
     }
     if (dom.svAwardName) {
       var aw = currentAward();
-      dom.svAwardName.textContent = aw ? (aw.name || '—') : (currentScreenLine() || '—');
-      if (dom.svAwardWinner) dom.svAwardWinner.textContent = aw && aw.winner ? ('🏆 ' + aw.winner) : '';
-      if (dom.svAwardComment) dom.svAwardComment.textContent = aw && aw.comment ? aw.comment : '';
+      if (meta.result) {
+        dom.svAwardName.textContent = meta.result.award || '—';
+        if (dom.svAwardWinner) dom.svAwardWinner.textContent = meta.result.winner ? ('🏆 ' + meta.result.winner) : '';
+        if (dom.svAwardComment) dom.svAwardComment.textContent = meta.result.message || '';
+      } else if (meta.announce) {
+        dom.svAwardName.textContent = meta.announce.name || '—';
+        if (dom.svAwardWinner) dom.svAwardWinner.textContent = (meta.announce.candidates && meta.announce.candidates.length) ? (t('screen.candidates') + ' ' + meta.announce.candidates.join(' · ')) : '';
+        if (dom.svAwardComment) dom.svAwardComment.textContent = '';
+      } else {
+        dom.svAwardName.textContent = aw ? (aw.name || '—') : (currentScreenLine() || '—');
+        if (dom.svAwardWinner) dom.svAwardWinner.textContent = aw && aw.winner ? ('🏆 ' + aw.winner) : '';
+        if (dom.svAwardComment) dom.svAwardComment.textContent = aw && aw.comment ? aw.comment : '';
+      }
     }
     updateMcUi();
   }
@@ -1203,9 +1836,16 @@
       if (!vid) { dom.svMedia.innerHTML = '<div class="sv-media-empty">' + esc(t('admin.screen.ytBad')) + '</div>'; return; }
       dom.svMedia.innerHTML =
         '<div class="sv-frame-wrap" id="svYtWrap">' +
-        '<iframe id="svFrame" class="sv-frame" src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(vid) + '?mute=0&amp;rel=0&amp;playsinline=1&amp;modestbranding=1" title="YouTube" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>' +
+        '<iframe id="svFrame" class="sv-frame" src="' + esc(ytEmbedUrl(vid, '')) + '" title="YouTube" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>' +
         '<div class="sv-play-hint" id="svPlayHint">' + esc(t('stageView.playHint')) + '</div>' +
+        '</div>' +
+        /* v2.1 — YouTube 잘림 수정 + 별도 크게 보기 2종 */
+        '<div class="sv-yt-actions">' +
+        '<button type="button" class="btn sm primary" id="svYtPopBtn">🎬 ' + esc(t('stageView.ytPop')) + '</button>' +
+        '<a class="btn sm ghost" id="svYtOpen" href="https://www.youtube.com/watch?v=' + esc(encodeURIComponent(vid)) + '" target="_blank" rel="noopener noreferrer">↗ ' + esc(t('stageView.ytOpen')) + '</a>' +
         '</div>';
+      var _pb = $('svYtPopBtn');
+      if (_pb) _pb.addEventListener('click', function () { openVideoModal(vid); });
     } else if (kind === 'gsheet') {
       var gs = parseGSheetEmbed(cfg.gsheetUrl) || '';
       if (!gs) { dom.svMedia.innerHTML = '<div class="sv-media-empty">' + esc(t('admin.screen.gsBad')) + '</div>'; return; }
@@ -1276,16 +1916,20 @@
     return true;
   }
   function sipDrink() {
-    if (!drink) return;
-    if (drink.pct <= 0) { showToast(t('drink.finished')); return; }
+    if (!drink) return false;
+    if (drink.pct <= 0) { drink = null; updateDrinkDock(); showToast(t('drink.finished')); return false; }
     drink.pct = Math.max(0, drink.pct - 25);
+    var finished = drink.pct <= 0;
+    /* v2.1 — 0% 가 되는 즉시 손에 든 컵을 없앤다 (presence drink:null 로 전원 동기화 · 다시 주문할 때만 새 컵) */
+    if (finished) drink = null;
     updateDrinkDock();
     if (window.AwardsOnline && window.AwardsOnline.requestPresence) window.AwardsOnline.requestPresence();
-    if (drink.pct === 0) showToast(t('drink.finished'));
+    if (finished) showToast(t('drink.finished'));
+    return true;
   }
   function updateDrinkDock() {
     if (!dom.drinkDock) return;
-    var has = !!drink;
+    var has = !!drink && drink.pct > 0;
     dom.drinkDock.classList.toggle('hidden', !has);
     document.body.classList.toggle('has-drink', has);
     if (!has) return;
@@ -1612,6 +2256,85 @@
       c.restore();
       return;
     }
+    /* ①-b v2.1 — 고정된 마지막 수상 결과: 강한 플래시 종료 후에도 다음 수여/발표·🔄 기본 스크린 전까지 유지 */
+    var pinned = (meta && meta.result && (meta.result.award || meta.result.winner)) ? meta.result : null;
+    if (pinned) {
+      c.save();
+      c.beginPath(); c.rect(s.x, s.y, s.w, s.h); c.clip();
+      var gp = c.createLinearGradient(s.x, s.y, s.x, s.y + s.h);
+      gp.addColorStop(0, 'rgba(52,35,9,0.96)'); gp.addColorStop(1, 'rgba(26,16,4,0.96)');
+      c.fillStyle = gp; c.fillRect(s.x, s.y, s.w, s.h);
+      var tp = tNow / 1000;
+      for (var pi = 0; pi < 6; pi++) {
+        var pxs = s.x + ((pi * 61 + Math.floor(tp * 9)) % s.w);
+        var pys = s.y + 12 + ((pi * 47) % Math.max(10, s.h - 24));
+        var ptw = 0.3 + 0.3 * Math.sin(tp * 2.1 + pi * 1.7);
+        c.fillStyle = 'rgba(255,233,168,' + ptw.toFixed(3) + ')';
+        starPath(c, pxs, pys, 4, 5, 2); c.fill();
+      }
+      c.strokeStyle = 'rgba(242,201,94,0.7)'; c.lineWidth = 2;
+      c.strokeRect(s.x + 4.5, s.y + 4.5, s.w - 9, s.h - 9);
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = p.gold; c.font = fontSmall(10);
+      c.fillText('★  ' + (pinned.kind === 'give' ? 'AWARD PRESENTED' : 'NOW ANNOUNCING') + '  ★', cx, s.y + 17);
+      var pr1 = pinned.award || '';
+      var pf1 = fitSize(c, pr1, s.w - 26, 700, 21, 12);
+      c.font = fontPx(pf1, 700); c.fillStyle = '#fff3c4';
+      c.fillText(ellipsize(c, pr1, s.w - 26), cx, s.y + s.h * 0.40);
+      var pr2 = '🏆 ' + (pinned.winner || '');
+      var pf2 = fitSize(c, pr2, s.w - 30, 700, 16, 10);
+      c.font = fontPx(pf2, 700); c.fillStyle = '#ffe9a8';
+      c.fillText(ellipsize(c, pr2, s.w - 30), cx, s.y + s.h * 0.60);
+      if (pinned.message) {
+        c.font = fontSmall(11); c.fillStyle = 'rgba(255,247,230,0.92)';
+        c.fillText(ellipsize(c, pinned.message, s.w - 28), cx, s.y + s.h * 0.78);
+      }
+      c.restore();
+      return;
+    }
+    /* ①-c v2.1 — 두구두구 발표: 'ㅇㅇ 부문' + 후보가 있을 때만 후보 목록 (수상자 이름은 아직 안 뜸) */
+    var ann = (meta && meta.announce && (meta.announce.name || (meta.announce.candidates && meta.announce.candidates.length))) ? meta.announce : null;
+    if (ann) {
+      c.save();
+      c.beginPath(); c.rect(s.x, s.y, s.w, s.h); c.clip();
+      var ga = c.createLinearGradient(s.x, s.y, s.x, s.y + s.h);
+      ga.addColorStop(0, 'rgba(28,20,66,0.97)'); ga.addColorStop(1, 'rgba(12,8,30,0.97)');
+      c.fillStyle = ga; c.fillRect(s.x, s.y, s.w, s.h);
+      var ta = tNow / 1000;
+      /* 두구두구… 박자에 맞춰 천천히 깜빡이는 보더 + 별 */
+      var pulse = 0.55 + 0.45 * Math.sin(ta * 7.5);
+      c.strokeStyle = 'rgba(242,201,94,' + (0.35 + 0.45 * pulse).toFixed(3) + ')'; c.lineWidth = 2;
+      c.strokeRect(s.x + 4.5, s.y + 4.5, s.w - 9, s.h - 9);
+      for (var ai = 0; ai < 5; ai++) {
+        var axs = s.x + ((ai * 73 + Math.floor(ta * 12)) % s.w);
+        var ays = s.y + 12 + ((ai * 41) % Math.max(10, s.h - 24));
+        c.fillStyle = 'rgba(200,180,255,' + (0.22 + 0.25 * pulse).toFixed(3) + ')';
+        starPath(c, axs, ays, 4, 4.5, 2); c.fill();
+      }
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = p.gold; c.font = fontSmall(10);
+      c.fillText('★  NOW ANNOUNCING  ★', cx, s.y + 17);
+      var an1 = ann.name || '';
+      var candsA = Array.isArray(ann.candidates) ? ann.candidates : [];
+      var anFs = fitSize(c, an1, s.w - 26, 700, 22, 12);
+      c.font = fontPx(anFs, 700); c.fillStyle = '#fff7e6';
+      var anY = candsA.length ? s.y + s.h * 0.40 : s.y + s.h * 0.52;
+      c.fillText(ellipsize(c, an1, s.w - 26), cx, anY);
+      /* 후보는 넣었을 때만 표시 — 없으면 그냥 공란 */
+      if (candsA.length) {
+        c.font = fontSmall(9.5); c.fillStyle = p.gold;
+        c.fillText(t('screen.candidates'), cx, s.y + s.h * 0.58);
+        var candTxt = candsA.join('  ·  ');
+        c.font = fontSmall(11);
+        var clines = wrapLines(c, candTxt, s.w - 34, 2);
+        c.fillStyle = 'rgba(245,240,255,0.94)';
+        for (var ci = 0; ci < clines.length; ci++) {
+          c.fillText(clines[ci], cx, s.y + s.h * 0.71 + ci * 15);
+        }
+      }
+      c.restore();
+      return;
+    }
     var kind = screenKind();
     /* ② 이미지 슬라이드 */
     if (kind === 'slides') {
@@ -1699,6 +2422,10 @@
         c.fillStyle = 'rgba(245,240,255,0.82)';
         c.fillText(ellipsize(c, aw.comment, s.w - 30), cx, s.y + 123);
       }
+    } else if (aw && aw.candidates && aw.candidates.length) {
+      /* v2.1 — 새 모델(수상자 미지정) 부문은 후보 목록을 보여줌 */
+      c.font = fontSmall(11); c.fillStyle = 'rgba(245,240,255,0.82)';
+      c.fillText(ellipsize(c, t('screen.candidates') + ' ' + aw.candidates.join(' · '), s.w - 30), cx, s.y + 104);
     } else {
       c.font = fontSmall(11);
       c.fillStyle = 'rgba(245,240,255,0.7)';
@@ -2097,7 +2824,7 @@
   }
 
   function drawHeldCup(c, x, y, dir, drinkState) {
-    if (!drinkState || !drinkState.id) return;
+    if (!drinkState || !drinkState.id || !(Number(drinkState.pct) > 0)) return;   /* v2.1 — 0%/빈 잔은 손에 그리지 않음 */
     var offX = dir === 'left' ? -19 : 19;
     var cx = x + offX, baseY = y - 18;
     fillRR(c, cx - 7, baseY - 17, 14, 18, 3, 'rgba(12,8,26,0.35)');
@@ -2175,7 +2902,7 @@
     var myUidNow = myUid();
     if (inVisible(p.x, p.y, vr, 110)) {
       overlayDrawn++;
-      var myName = profile.nickname || t('ticket.guest');
+      var myName = isValidNick(profile.nickname) ? profile.nickname : (nickCache[myUidNow] || t('ticket.guest'));
       var nameY, bubbleBottom;
       if (p.seat) {
         var s = seatById(p.seat);
@@ -2317,7 +3044,7 @@
     });
     list.push({ footY: GB_BOARD.y + GB_BOARD.h - 6, draw: function () { drawGuestbookBoard(c); } });
     list.push({ footY: PHOTO_WALL.y + PHOTO_WALL.h - 6, draw: function () { drawPhotoWall(c, tNow); } });
-    list.push({ footY: PODIUM.y + PODIUM.h + 2, draw: function () { drawPodium(c, tNow); } });
+    list.push({ footY: PODIUM_FOOT_Y, draw: function () { drawPodium(c, tNow); } });
     list.push({ footY: BAR.y + BAR.h, draw: function () { drawBar(c); } });
     list.push({ footY: GIFT.y + GIFT.h, draw: function () { drawGiftDesk(c, tNow); } });
     peers.forEach(function (pb) {
@@ -2721,7 +3448,7 @@
         }
         if (bestH) {
           nextAct = 'hotspot:' + bestH.id;
-          nextLabel = bestH.id === 'podium' ? t('ctx.speech') : t(bestH.ctxKey);
+          nextLabel = t(bestH.ctxKey);
           nextKey = nextAct;
         } else {
           var sr = nearestReachableSeat();
@@ -2769,8 +3496,9 @@
     if (modalState.open) return;
     var wx = (cssX - vw / 2) / zoom + cam.x;
     var wy = (cssY - vh / 2) / zoom + cam.y;
-    /* 1) 대형 스크린 클릭 → 다음 부문 발표 */
+    /* 1) 대형 스크린 클릭 → 다음 부문 두구두구 발표 (방장·MC 전용) */
     if (wx >= SCREEN_RECT.x - 8 && wx <= SCREEN_RECT.x + SCREEN_RECT.w + 8 && wy >= SCREEN_RECT.y - 8 && wy <= SCREEN_RECT.y + SCREEN_RECT.h + 8) {
+      if (!amIMc()) { showToast(t('screen.onlyMc')); return; }
       announceNextAward();
       return;
     }
@@ -2810,7 +3538,6 @@
     if (id === 'gift') { openGiftModal(); return true; }
     if (id === 'guestbook') { openGuestbookModal(); return true; }
     if (id === 'photo') { openPhotoModal(); return true; }
-    if (id === 'podium') { acceptanceSpeech(); return true; }
     return false;
   }
 
@@ -2861,6 +3588,7 @@
     tip(dom.themeBtn, 'hud.theme'); tip(dom.langBtn, 'hud.lang');
     tip(dom.onlineBtn, 'hud.online'); tip(dom.ticketBtn, 'hud.ticket'); tip(dom.adminBtn, 'hud.admin');
     tip(dom.giveBtn, 'hud.give');
+    updateSfxBtn();
     tip(dom.chatToggleBtn, 'chat.toggle'); tip(dom.quickToggleBtn, 'chat.quickToggle');
     tip(dom.stageViewBtn, 'stageView.title'); tip(dom.joyToggle, 'joy.toggle');
     updateAllMetaUI();
@@ -2990,6 +3718,7 @@
     document.title = (meta.title || '온라인 시상식') + ' · 온라인 시상식 무대';
     updateMcUi();
     if (stageViewOpen) refreshStageView();
+    syncBgmBar();                       /* v2.1 — 유튜브 설정 변경 시 미니 BGM 바도 즉시 반영 */
   }
   function enterMap() {
     currentScreen = 'map';
@@ -3004,18 +3733,20 @@
     if (window.AwardsOnline && window.AwardsOnline.refreshMe) window.AwardsOnline.refreshMe();
     ctxPillKey = '__force__';
     updateCtxPill();
+    syncBgmBar();
   }
   function backToLobby() {
     currentScreen = 'lobby';
     dom.screenMap.classList.add('hidden');
     dom.screenLobby.classList.remove('hidden');
     hidePops();
+    syncBgmBar();
   }
 
   /* ══════════════════════════════════════════════════════════════════════
      모달 시스템
      ══════════════════════════════════════════════════════════════════════ */
-  var MODAL_WIDTH = { avatar: 'wide', ticket: '', drink: '', gift: 'narrow', photo: 'wide', guestbook: '', admin: 'xwide', online: '', speech: '', giveAward: '' };
+  var MODAL_WIDTH = { avatar: 'wide', ticket: '', drink: '', gift: 'narrow', photo: 'wide', guestbook: '', admin: 'xwide', online: '', giveAward: '', screenCtl: '', video: 'wide' };
 
   function openModal(kind) {
     hidePops();
@@ -3038,8 +3769,9 @@
     else if (k === 'guestbook') renderGuestbookModal();
     else if (k === 'admin') renderAdminModal();
     else if (k === 'online') renderOnlineModal();
-    else if (k === 'speech') renderSpeechModal();
     else if (k === 'giveAward') renderGiveAwardModal();
+    else if (k === 'screenCtl') renderScreenCtlModal();
+    else if (k === 'video') renderVideoModal();
   }
   function closeModal() {
     var k = modalState.open;
@@ -3051,8 +3783,8 @@
     if (k === 'admin') { modalState.editingAwardId = null; modalState.deleteConfirmId = null; modalState.resetConfirm = false; modalState.adminGiftDraft = null; modalState.adminScreenDraft = null; }
     if (k === 'guestbook') modalState.gbSig = '';
     if (k === 'avatar') modalState.avatar = null;
-    if (k === 'speech') modalState.speechDraft = '';
     if (k === 'giveAward') modalState.giveDraft = null;
+    if (k === 'video') { videoModalOpen = false; syncBgmBar(); if (stageViewOpen) refreshStageView(); }
     ctxPillKey = '__force__';
     updateCtxPill();
   }
@@ -3785,6 +4517,7 @@
     var html = '';
     var nowName = currentAwardName();
     html += '<p class="admin-note">' + esc(t('admin.awards.now')) + ': <b style="color:var(--gold-l)">🏆 ' + esc(nowName) + '</b></p>';
+    html += '<p class="admin-note">' + esc(t('admin.awards.orderNote')) + '</p>';
     html += '<div id="awardList">';
     if (!meta.awards.length) {
       html += '<div class="award-empty">' + esc(t('admin.awards.empty')) + '</div>';
@@ -3794,11 +4527,13 @@
         var confirming = modalState.deleteConfirmId === a.id;
         html += '<div class="award-row' + (cur ? ' current' : '') + '" data-award-id="' + esc(a.id) + '">';
         html += '<div class="award-info">';
-        html += '<div class="award-name">' + (cur ? '📣 ' : '') + esc(a.name || '(이름 없음)') + '</div>';
-        html += '<div class="award-winner">' + esc(a.winner || '—') + '</div>';
+        html += '<div class="award-name"><span class="award-order">' + (idx + 1) + '</span>' + (cur ? '📣 ' : '') + esc(a.name || '(이름 없음)') + '</div>';
+        if (a.candidates && a.candidates.length) html += '<div class="award-cands">' + esc(t('screen.candidates')) + ' ' + esc(a.candidates.join(' · ')) + '</div>';
         if (a.comment) html += '<div class="award-comment">' + esc(a.comment) + '</div>';
         html += '</div>';
         html += '<div class="award-acts">';
+        html += '<button type="button" class="btn sm ghost award-move" data-award-act="up" data-id="' + esc(a.id) + '" aria-label="' + esc(t('admin.awards.moveUp')) + '" title="' + esc(t('admin.awards.moveUp')) + '"' + (idx === 0 ? ' disabled' : '') + '>▲</button>';
+        html += '<button type="button" class="btn sm ghost award-move" data-award-act="down" data-id="' + esc(a.id) + '" aria-label="' + esc(t('admin.awards.moveDown')) + '" title="' + esc(t('admin.awards.moveDown')) + '"' + (idx === meta.awards.length - 1 ? ' disabled' : '') + '>▼</button>';
         html += '<button type="button" class="btn sm primary" data-award-act="announce" data-idx="' + idx + '">' + esc(t('admin.awards.announce')) + '</button>';
         html += '<button type="button" class="btn sm ghost" data-award-act="edit" data-id="' + esc(a.id) + '">' + esc(t('admin.awards.edit')) + '</button>';
         html += '<button type="button" class="btn sm danger" data-award-act="delete" data-id="' + esc(a.id) + '">' + esc(confirming ? t('admin.awards.confirmDel') : t('admin.awards.delete')) + '</button>';
@@ -3806,12 +4541,12 @@
       });
     }
     html += '</div>';
-    /* 편집/추가 폼 */
+    /* 편집/추가 폼 — v2.1: 부문명 · 후보(선택, 쉼표/줄바꿈 구분) · 한 줄 코멘트(선택) */
     html += '<div class="award-form">';
     html += '<p class="form-title">' + esc(t(editing ? 'admin.awards.formTitleEdit' : 'admin.awards.formTitleAdd')) + '</p>';
-    html += '<div class="field"><label for="awName">' + esc(t('admin.awards.name')) + '</label><input id="awName" class="input" type="text" maxlength="60" value="' + esc(editing ? editing.name : '') + '"></div>';
-    html += '<div class="field"><label for="awWinner">' + esc(t('admin.awards.winner')) + '</label><input id="awWinner" class="input" type="text" maxlength="60" value="' + esc(editing ? editing.winner : '') + '"></div>';
-    html += '<div class="field"><label for="awComment">' + esc(t('admin.awards.comment')) + '</label><input id="awComment" class="input" type="text" maxlength="120" value="' + esc(editing ? editing.comment : '') + '"></div>';
+    html += '<div class="field"><label for="awName">' + esc(t('admin.awards.name')) + '</label><input id="awName" class="input" type="text" maxlength="60" autocomplete="off" value="' + esc(editing ? editing.name : '') + '"></div>';
+    html += '<div class="field"><label for="awCands">' + esc(t('admin.awards.candidates')) + '</label><textarea id="awCands" class="input textarea" rows="2" maxlength="400" placeholder="' + esc(t('admin.awards.candidatesPh')) + '">' + esc(editing ? (editing.candidates || []).join(', ') : '') + '</textarea></div>';
+    html += '<div class="field"><label for="awComment">' + esc(t('admin.awards.comment')) + '</label><input id="awComment" class="input" type="text" maxlength="120" autocomplete="off" value="' + esc(editing ? editing.comment : '') + '"></div>';
     html += '<div class="form-actions"><button type="button" class="btn primary" id="awSave">' + esc(t(editing ? 'admin.awards.save' : 'admin.awards.add')) + '</button>';
     if (editing) html += '<button type="button" class="btn ghost" id="awCancelEdit">' + esc(t('admin.awards.cancel')) + '</button>';
     html += '</div></div>';
@@ -3825,6 +4560,8 @@
           announceAward(idx);
           modalState.deleteConfirmId = null;
           renderAdminBody();
+        } else if (act === 'up' || act === 'down') {
+          moveAward(btn.getAttribute('data-id'), act === 'up' ? -1 : 1);
         } else if (act === 'edit') {
           modalState.editingAwardId = btn.getAttribute('data-id');
           modalState.deleteConfirmId = null;
@@ -3844,20 +4581,21 @@
     $('awSave').addEventListener('click', function () {
       var name = ($('awName').value || '').trim();
       if (!name) { showToast(t('admin.awards.needName')); try { $('awName').focus(); } catch (e) {} return; }
-      var winner = ($('awWinner').value || '').trim().slice(0, 60);
+      var cands = parseCandidates($('awCands').value || '');
       var comment = ($('awComment').value || '').trim().slice(0, 120);
       if (modalState.editingAwardId) {
         var found = null, foundIdx = -1;
         for (var i = 0; i < meta.awards.length; i++) if (meta.awards[i].id === modalState.editingAwardId) { found = meta.awards[i]; foundIdx = i; }
         if (found) {
-          found.name = name.slice(0, 60); found.winner = winner; found.comment = comment;
+          found.name = name.slice(0, 60); found.candidates = cands; found.comment = comment;
           if (foundIdx === (meta.currentAward || 0)) meta.screenLine = found.name;
+          if (meta.announce && meta.announce.index === foundIdx) { meta.announce.name = found.name; meta.announce.candidates = cands.slice(); }
           modalState.editingAwardId = null;
           commitMeta({ silentAdmin: true });
           showToast(t('admin.awards.updated'));
         }
       } else {
-        var newAward = { id: 'a-' + Date.now().toString(36) + uidShort(), name: name.slice(0, 60), winner: winner, comment: comment };
+        var newAward = { id: 'a-' + Date.now().toString(36) + uidShort(), name: name.slice(0, 60), winner: '', comment: comment, candidates: cands };
         meta.awards.push(newAward);
         if (!meta.screenLine) meta.screenLine = newAward.name;
         commitMeta({ silentAdmin: true });
@@ -3869,17 +4607,42 @@
     var cancelBtn = $('awCancelEdit');
     if (cancelBtn) cancelBtn.addEventListener('click', function () { modalState.editingAwardId = null; renderAdminBody(); });
   }
+  /* v2.1 — ▲/▼ 순서 변경: 목록 순서가 곧 발표 순서 (commitMeta 로 온라인 동기화) */
+  function moveAward(id, dir) {
+    var i = -1;
+    for (var k = 0; k < meta.awards.length; k++) if (meta.awards[k].id === id) { i = k; break; }
+    var j = i + (dir < 0 ? -1 : 1);
+    if (i < 0 || j < 0 || j >= meta.awards.length) return false;
+    var tmp = meta.awards[i]; meta.awards[i] = meta.awards[j]; meta.awards[j] = tmp;
+    /* 지금 발표/수상 중인 부문을 가리키는 인덱스도 같이 따라가게 보정 */
+    if (meta.currentAward === i) meta.currentAward = j; else if (meta.currentAward === j) meta.currentAward = i;
+    if (meta.cursor === i) meta.cursor = j; else if (meta.cursor === j) meta.cursor = i;
+    if (meta.announce) { if (meta.announce.index === i) meta.announce.index = j; else if (meta.announce.index === j) meta.announce.index = i; }
+    modalState.deleteConfirmId = null;
+    commitMeta({ silentAdmin: true });
+    showToast(t('admin.awards.moved'));
+    renderAdminBody();
+    return true;
+  }
   function deleteAward(id) {
     var idx = -1;
     for (var i = 0; i < meta.awards.length; i++) if (meta.awards[i].id === id) idx = i;
     if (idx < 0) return;
     meta.awards.splice(idx, 1);
+    if (meta.announce && meta.announce.index === idx) meta.announce = null;
+    else if (meta.announce && meta.announce.index > idx) meta.announce.index--;
+    if (typeof meta.cursor === 'number' && meta.cursor >= 0) {
+      if (meta.cursor === idx) meta.cursor = -1;
+      else if (meta.cursor > idx) meta.cursor--;
+    }
     if (meta.awards.length) {
       meta.currentAward = clamp(meta.currentAward || 0, 0, meta.awards.length - 1);
       if (idx === (meta.currentAward || 0) || !meta.screenLine) meta.screenLine = meta.awards[meta.currentAward].name || '';
     } else {
       meta.currentAward = 0;
       meta.screenLine = '';
+      meta.cursor = -1;
+      meta.announce = null;
     }
     modalState.deleteConfirmId = null;
     modalState.editingAwardId = null;
@@ -4034,6 +4797,9 @@
         sc.discordUrl = du;
       }
       meta.screen = sc;
+      meta.result = null;                /* v2.1 — 새로 저장한 스크린이 바로 보이도록 고정된 수상 결과 해제 */
+      meta.announce = null;              /* 이전 두구두구 발표 화면도 해제 */
+      bgm.closed = false;                /* 미니 BGM 바 닫아둔 상태도 다시 열림 */
       commitMeta({ silentAdmin: true });
       modalState.adminScreenDraft = null;
       showToast(t('admin.screen.saved'));
@@ -4411,6 +5177,12 @@
   /* ══════════════════════════════════════════════════════════════════════
      실시간 온라인 훅
      ══════════════════════════════════════════════════════════════════════ */
+  function normPeerDrink(d) {
+    if (!d || typeof d !== 'object') return null;
+    var pct = Number(d.pct);
+    if (!DRINK_MAP[d.id] || !(pct > 0)) return null;     /* v2.1 — 0% 또는 빈 값은 컵 없음으로 정규화 */
+    return { id: d.id, pct: pct };
+  }
   function onPeersUpdate(list) {
     var byUid = {};
     peers.forEach(function (p) { byUid[p.uid] = p; });
@@ -4419,8 +5191,10 @@
       var old = byUid[p.uid];
       if (old) {
         old.tx = Number(p.x) || old.tx; old.ty = Number(p.y) || old.ty;
-        old.nick = p.nick; old.avatar = SPRITE_MAP[p.avatar] ? p.avatar : 'nekonin001';
-        old.payloadDir = p.dir; old.seat = p.seat || ''; old.drink = p.drink || null;
+        /* v2.1 — 빈값·기본값 닉네임이 기존 유효 닉네임을 덮어쓰지 못하게 (uid 캐시 유지) */
+        old.nick = rememberNick(p.uid, p.nick) || old.nick || '손님';
+        old.avatar = SPRITE_MAP[p.avatar] ? p.avatar : 'nekonin001';
+        old.payloadDir = p.dir; old.seat = p.seat || ''; old.drink = normPeerDrink(p.drink);
         /* 말풍선은 로컬 수신 시각 기준으로 6초 표시 (기기 시계 오차 무관) */
         if (old.bubble !== (p.bubble || '') || old.bubbleAt !== (p.bubbleAt || 0)) {
           old.bubbleRecvAt = Date.now();
@@ -4430,11 +5204,11 @@
         next.push(old);
       } else {
         next.push({
-          uid: p.uid, nick: p.nick, avatar: SPRITE_MAP[p.avatar] ? p.avatar : 'nekonin001',
+          uid: p.uid, nick: rememberNick(p.uid, p.nick) || '손님', avatar: SPRITE_MAP[p.avatar] ? p.avatar : 'nekonin001',
           x: Number(p.x) || SPAWN.x, y: Number(p.y) || SPAWN.y,
           tx: Number(p.x) || SPAWN.x, ty: Number(p.y) || SPAWN.y,
           dir: p.dir || 'down', payloadDir: p.dir || 'down',
-          seat: p.seat || '', drink: p.drink || null,
+          seat: p.seat || '', drink: normPeerDrink(p.drink),
           bubble: p.bubble || '', bubbleAt: p.bubbleAt || 0, bubbleRecvAt: p.bubble ? Date.now() : 0,
           bounceAt: 0, ts: p.ts,
           moving: false, walk: 0, sway: 0
@@ -4505,8 +5279,16 @@
         x1: Number(fx.x1) || 480, y1: Number(fx.y1) || 330,
         t0: Date.now(), dur: 760, arc: 170
       });
+      sfxPlay(fx.item === 'tomato' ? 'throwTomato' : 'throwFlower', { remote: true });
     } else if (kind === 'give') {
       playGiveFx(fx, true);
+    } else if (kind === 'announce') {
+      applyAnnounceFx(fx, true);
+    } else if (kind === 'resetScreen') {
+      /* v2.1 — 지정 MC가 누른 🔄 기본 스크린: 접속자 모두 즉시 기본 화면으로, 방장은 keys.meta 갱신 */
+      applyScreenResetLocal();
+      if (isHostOnline() && onlineStatus.joined) commitMeta({ silentAdmin: true });
+      showToast(t('screen.resetRemote'), 2200);
     }
   }
   function onOnlineStatus(st) {
@@ -4532,11 +5314,11 @@
       toast: function (msg, ms) { showToast(msg, ms); },
       getMe: function () {
         return {
-          nick: profile.nickname || t('ticket.guest'),
+          nick: isValidNick(profile.nickname) ? profile.nickname : (nickCache[myUid()] || ''),
           avatar: profile.avatar || 'nekonin001',
           x: Math.round(player.x), y: Math.round(player.y), dir: player.dir,
           seat: player.seat || '',
-          drink: drink ? { id: drink.id, pct: drink.pct } : null,
+          drink: (drink && drink.pct > 0) ? { id: drink.id, pct: drink.pct } : null,
           bubble: player.bubble || '', bubbleAt: player.bubbleAt || 0
         };
       },
@@ -4578,6 +5360,8 @@
     dom.ticketBtn = $('ticketBtn');
     dom.adminBtn = $('adminBtn');
     dom.giveBtn = $('giveBtn');
+    dom.sfxBtn = $('sfxBtn');
+    dom.sfxIcon = $('sfxIcon');
     dom.ctxWrap = $('ctxWrap');
     dom.ctxBtn = $('ctxBtn');
     dom.stageViewBtn = $('stageViewBtn');
@@ -4612,7 +5396,17 @@
     dom.svPrev = $('svPrev');
     dom.svNext = $('svNext');
     dom.svGiveBtn = $('svGiveBtn');
+    dom.svResetBtn = $('svResetBtn');
+    dom.svCtlBtn = $('svCtlBtn');
     dom.svReactionBar = $('svReactionBar');
+    dom.svReactions = $('svReactions');
+    dom.bgmBar = $('bgmBar');
+    dom.bgmPip = $('bgmPip');
+    dom.bgmFrame = $('bgmFrame');
+    dom.bgmPlayHint = $('bgmPlayHint');
+    dom.bgmLabel = $('bgmLabel');
+    dom.bgmToggleBtn = $('bgmToggleBtn');
+    dom.bgmCloseBtn = $('bgmCloseBtn');
     dom.drinkDock = $('drinkDock');
     dom.drinkDockName = $('drinkDockName');
     dom.drinkDockPct = $('drinkDockPct');
@@ -4666,6 +5460,8 @@
     dom.onlineBtn.addEventListener('click', openOnlineModal);
     dom.ticketBtn.addEventListener('click', openTicketModal);
     dom.adminBtn.addEventListener('click', openAdminModal);
+    if (dom.sfxBtn) dom.sfxBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleSfx(); });
+    bindSfxUnlock();                     /* v2.1 — 첫 사용자 제스처에서 AudioContext 생성·resume */
     dom.ctxBtn.addEventListener('click', function () { performCtxAction(dom.ctxBtn.dataset.act); });
     dom.sipBtn.addEventListener('click', sipDrink);
     dom.reorderBtn.addEventListener('click', openDrinkModal);
@@ -4683,6 +5479,33 @@
     if (dom.svPrev) dom.svPrev.addEventListener('click', function () { changeSlide(-1); });
     if (dom.svNext) dom.svNext.addEventListener('click', function () { changeSlide(1); });
     if (dom.svGiveBtn) dom.svGiveBtn.addEventListener('click', openGiveAwardModal);
+    if (dom.svResetBtn) dom.svResetBtn.addEventListener('click', function () { resetScreen(); });
+    if (dom.svCtlBtn) dom.svCtlBtn.addEventListener('click', openScreenCtlModal);
+    /* v2.1 — 무대 보기 캔버스의 대형 스크린을 눌러도 다음 부문 두구두구 발표 (방장·MC 전용) */
+    if (dom.stageCanvas) dom.stageCanvas.addEventListener('click', function (e) {
+      var r = dom.stageCanvas.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      var fxr = (e.clientX - r.left) / r.width, fyr = (e.clientY - r.top) / r.height;
+      var wx = STAGE_VIEW_RECT.x + fxr * STAGE_VIEW_RECT.w;
+      var wy = STAGE_VIEW_RECT.y + fyr * STAGE_VIEW_RECT.h;
+      if (wx >= SCREEN_RECT.x - 8 && wx <= SCREEN_RECT.x + SCREEN_RECT.w + 8 && wy >= SCREEN_RECT.y - 8 && wy <= SCREEN_RECT.y + SCREEN_RECT.h + 8) {
+        if (!amIMc()) { showToast(t('screen.onlyMc')); return; }
+        announceNextAward();
+      }
+    });
+    /* v2.1 — 유튜브 미니 BGM 바 (접기/펼치기 · 닫기 · 첫 ▶ 안내) */
+    if (dom.bgmToggleBtn) dom.bgmToggleBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      bgm.collapsed = !bgm.collapsed;
+      updateBgmBar();
+    });
+    if (dom.bgmCloseBtn) dom.bgmCloseBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      bgm.closed = true;
+      syncBgmBar();
+      showToast(t('bgm.closed'), 1800);
+    });
+    if (dom.bgmBar) dom.bgmBar.addEventListener('pointerdown', function () { if (!bgm.hintHidden) { bgm.hintHidden = true; updateBgmBar(); } });
     /* 빠른 감정표현 (아래 바 · 무대 보기 공용) + 던지기 */
     document.addEventListener('click', function (e) {
       var rb = e.target.closest ? e.target.closest('[data-react-idx]') : null;
@@ -4700,7 +5523,7 @@
     if (dom.chatToggleBtn) dom.chatToggleBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleChatPanel(); });
     if (dom.chatPanelClose) dom.chatPanelClose.addEventListener('click', function () { setChatPanel(false); });
     /* iframe(YouTube) 안에서 한 번 누르면 재생 힌트 숨김 */
-    window.addEventListener('blur', function () { if (stageViewOpen) hideMediaHint(); });
+    window.addEventListener('blur', function () { if (stageViewOpen) hideMediaHint(); bgm.hintHidden = true; if (dom.bgmPlayHint) dom.bgmPlayHint.classList.add('off'); });
     if (dom.svMedia) dom.svMedia.addEventListener('pointerdown', function () { mediaHintHidden = true; }, true);
 
     /* 모달 닫기 */
@@ -4831,7 +5654,7 @@
         meta: {
           title: meta.title, subtitle: meta.subtitle, date: meta.date, screenLine: meta.screenLine,
           currentAward: meta.currentAward,
-          awards: meta.awards.map(function (a) { return { id: a.id, name: a.name, winner: a.winner, comment: a.comment }; }),
+          awards: meta.awards.map(function (a) { return { id: a.id, name: a.name, winner: a.winner, comment: a.comment, candidates: (a.candidates || []).slice() }; }),
           gift: { title: meta.gift.title, message: meta.gift.message, allowGiftDownload: !!meta.gift.allowGiftDownload, hasImage: !!meta.gift.image, imageLen: (meta.gift.image || '').length }
         },
         screenText: { line: currentScreenLine(), award: currentAwardName() },
@@ -4841,7 +5664,7 @@
           moving: player.moving, seat: player.seat, sway: player.sway, walk: player.walk,
           bubble: player.bubble, bubbleAt: player.bubbleAt, speech: player.speech || ''
         },
-        drink: drink ? { id: drink.id, pct: drink.pct } : null,
+        drink: (drink && drink.pct > 0) ? { id: drink.id, pct: drink.pct } : null,
         confetti: confetti.length,
         spotlightBoost: Math.round(spotlightBoost * 100) / 100,
         podiumSpeech: podiumSpeech ? { text: podiumSpeech.text, until: podiumSpeech.until } : null,
@@ -4882,7 +5705,18 @@
         bursts: bursts.length,
         throws: throwCount,
         peersExtra: peers.map(function (p) { return { uid: p.uid, bounceAt: p.bounceAt || 0, bubbleRecvAt: p.bubbleRecvAt || 0 }; }),
-        dockH: document.documentElement.style.getPropertyValue('--dock-h')
+        dockH: document.documentElement.style.getPropertyValue('--dock-h'),
+        /* v2.1 상태 */
+        sfx: sfxState(),
+        screenResult: meta.result ? { kind: meta.result.kind, award: meta.result.award, winner: meta.result.winner, message: meta.result.message, ts: meta.result.ts } : null,
+        announce: meta.announce ? { index: meta.announce.index, name: meta.announce.name, candidates: (meta.announce.candidates || []).slice(), ts: meta.announce.ts } : null,
+        cursor: meta.cursor,
+        nickCache: JSON.parse(JSON.stringify(nickCache || {})),
+        svResetBtnHidden: dom.svResetBtn ? dom.svResetBtn.classList.contains('hidden') : null,
+        giveResetBtnExists: !!$('giveResetBtn'),
+        svReactionBadges: dom.svReactions ? dom.svReactions.children.length : 0,
+        videoModalOpen: videoModalOpen,
+        bgm: { hidden: dom.bgmBar ? dom.bgmBar.classList.contains('hidden') : null, collapsed: !!bgm.collapsed, closed: !!bgm.closed, id: bgm.id, sig: bgm.sig, frameSrc: dom.bgmFrame ? (dom.bgmFrame.getAttribute('src') || '') : '', hintShown: !!(dom.bgmPlayHint && !dom.bgmPlayHint.classList.contains('off')), label: dom.bgmLabel ? dom.bgmLabel.textContent : '' }
       };
     },
     enterMap: function () { enterMap(); },
@@ -4926,9 +5760,6 @@
     },
     sitSeat: sitSeat, standUp: standUp,
     triggerHotspot: triggerHotspot,
-    acceptanceSpeech: acceptanceSpeech,
-    openSpeechModal: openSpeechModal,
-    giveSpeech: giveSpeech,
     sendChat: sendChat,
     react: react,
     throwItem: throwItem,
@@ -4945,10 +5776,23 @@
     revokeMc: function (uid) { if ((meta.mcUids || []).indexOf(uid) >= 0) return toggleMc(uid); return true; },
     setScreen: function (sc) {
       meta.screen = normScreen(sc);
+      meta.result = null;
+      meta.announce = null;
+      bgm.closed = false;
       commitMeta({ silentAdmin: true });
       if (stageViewOpen) refreshStageView();
       return true;
     },
+    resetScreen: resetScreen,
+    openScreenCtlModal: openScreenCtlModal,
+    moveAward: moveAward,
+    openVideoModal: openVideoModal,
+    syncBgmBar: syncBgmBar,
+    addStageReaction: addStageReaction,
+    setSfx: function (on) { setSfx(!!on, true); return sfx.on; },
+    toggleSfx: toggleSfx,
+    sfxPlay: sfxPlay,
+    getSfxState: sfxState,
     setJoystick: function (on) { joystick.force = true; joystick.on = !!on; applyJoystickVisibility(); return joystick.on; },
     parseYouTubeId: parseYouTubeId,
     parseGSheetEmbed: parseGSheetEmbed,

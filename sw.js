@@ -1,25 +1,25 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.0 / cache awards-v3
+   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.1 / cache awards-v4
    · HTML·JS·CSS·JSON 요청은 network-first (오프라인/실패 시에만 캐시 폴백)
      → index.html 은 새 버전인데 app.js/styles.css/i18n.js/online.js 는 옛 캐시가
        섞여 실행되는 '버전 엇갈림' 차단. 등록 시 updateViaCache:'none'.
    · 이미지·폰트만 cache-first
    · 모든 경로는 상대 경로('./') — 하위 경로(/online-awards/) 배포에서도 안전
-   · index.html 이 ./styles.css?v=2.0 · ./i18n.js?v=2.0 · ./firebase-config.js?v=2.0 ·
-     ./online.js?v=2.0 · ./app.js?v=2.0 로 요청 → CORE_ASSETS 도 같은 ?v=2.0 URL 로
+   · index.html 이 ./styles.css?v=2.1 · ./i18n.js?v=2.1 · ./firebase-config.js?v=2.1 ·
+     ./online.js?v=2.1 · ./app.js?v=2.1 로 요청 → CORE_ASSETS 도 같은 ?v=2.1 URL 로
      precache, 오프라인 매치는 ignoreSearch 로 안전 폴백
    ════════════════════════════════════════════════════════════════════════ */
-var CACHE_VERSION = 'awards-v3';
+var CACHE_VERSION = 'awards-v4';
 var CACHE_NAME = 'online-awards-' + CACHE_VERSION;
 
 var CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.0',
-  './i18n.js?v=2.0',
-  './firebase-config.js?v=2.0',
-  './online.js?v=2.0',
-  './app.js?v=2.0',
+  './styles.css?v=2.1',
+  './i18n.js?v=2.1',
+  './firebase-config.js?v=2.1',
+  './online.js?v=2.1',
+  './app.js?v=2.1',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
