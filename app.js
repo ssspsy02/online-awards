@@ -1,9 +1,12 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v1.1 — app.js
+   🏆 온라인 시상식 무대 v2.0 — app.js
    · 로비(아치·레드카펫·전구) → 시상식 무대 & 관객석 탑다운 도트 맵
    · 무대(커튼·대형 스크린·스포트라이트·연단·트로피) · 레드카펫 · 관객석 16석
    · 웰컴 드링크 바 · 웰컴 기프트 데스크 · 포토월 · 축하 방명록 · VIP 초대권
-   · 주최자 관리(행사 정보·시상 부문·웰컴 기프트·데이터) · 3테마 · 4언어 UI
+   · 주최자 관리(행사 정보·시상 부문·무대 스크린·웰컴 기프트·데이터) · 3테마 · 4언어 UI
+   · v2.0: 모바일 가상 조이스틱 · 📺 무대 보기(유튜브/PPT/이미지 슬라이드/디스코드)
+     · 💬 채팅 패널 · 🎤 직접 입력 수상 소감 · 빠른 감정표현 8종(통통 바운스)
+     · 💐 꽃 / 🍅 토마토 던지기 · 🎤 MC 지정 · 🏆 상 건네기
    · 실시간 온라인(online.js · awards/{roomCode}) 훅 연결
    · 모든 배경·무대·커튼·의자·소품·UI는 Canvas/CSS 코드로 직접 그림 (AI 이미지 0)
    ════════════════════════════════════════════════════════════════════════ */
@@ -12,7 +15,7 @@
 
   /* ────────────────────────────── 기본 상수 ────────────────────────────── */
   var W = 960, H = 1280;
-  var VERSION = '1.1';
+  var VERSION = '2.0';
   var LS = {
     meta: 'awards_v1_meta',
     profile: 'awards_v1_profile',
@@ -32,6 +35,24 @@
   var SWAY_AMP = 0.04;         /* ±0.04rad 부드러운 걷기 흔들림 */
   var INTERACT_REACH = 66;
   var SPRITE_SCALE = 2;        /* 32×32 → 64px */
+
+  /* ── v2.0 상수 ── */
+  var REACTIONS = [
+    { emoji: '🖕', text: '이의있음!' },
+    { emoji: '🫶', text: '사랑해~' },
+    { emoji: '👏', text: '축하해~' },
+    { emoji: '👍', text: '좋은데?' },
+    { emoji: '👎', text: '우~' },
+    { emoji: '🎉', text: '대박!' },
+    { emoji: '😲', text: '어머나!' },
+    { emoji: '😄', text: 'ㅋㅋㅋ' }
+  ];
+  var THROW_COOLDOWN_MS = 600;
+  var CHAT_MAX = 50;
+  var SLIDE_MAX = 15;
+  var SCREEN_KINDS = ['title', 'youtube', 'gsheet', 'slides', 'discord'];
+  var GOLD_CONFETTI = ['#ffd84d', '#ffe9a8', '#f2c95e', '#fff7d6', '#e0b53a', '#ffffff'];
+  var JOY_LS = 'awards_v1_joy';
 
   var SPRITES = [
     { id: 'nekonin001', file: 'pipo-nekonin001.png', name: '크림 고양이' },
@@ -170,7 +191,7 @@
   var themeId = 'royal';
   var pal = PALETTES.royal;
   var currentScreen = 'lobby';
-  var modalState = { open: null, adminTab: 'event', editingAwardId: null, deleteConfirmId: null, resetConfirm: false, gbSig: '', avatar: null, photo: { bg: 'gold', frame: 'star' }, adminGiftDraft: null };
+  var modalState = { open: null, adminTab: 'event', editingAwardId: null, deleteConfirmId: null, resetConfirm: false, gbSig: '', avatar: null, photo: { bg: 'gold', frame: 'star' }, adminGiftDraft: null, adminScreenDraft: null, speechDraft: '', giveDraft: null };
   var profile = { avatar: 'nekonin001', nickname: '', ticketSeat: '' };
   var meta = null;
   var guestbook = [];
@@ -197,6 +218,28 @@
   var ctxPillKey = '';
   var toastTimer = null;
   var onlineStatus = { joined: false, connecting: false, error: '', errorQuota: false, isOwner: true, code: '', owner: '', uid: '', peers: [], max: 10 };
+
+  /* ── v2.0 상태 ── */
+  var chatLog = [];
+  var chatSeenIds = {};
+  var chatInitDone = false;
+  var appliedFxIds = {};
+  var screenFlash = null;
+  var trophies = {};
+  var speechFx = {};
+  var projectiles = [];
+  var bursts = [];
+  var lastThrowAt = 0;
+  var throwCount = 0;
+  var stageViewOpen = false;
+  var stageViewSize = { w: 0, h: 0, dpr: 0 };
+  var slideImgCache = {};
+  var joystick = { on: true, active: false, pid: null, vecX: 0, vecY: 0, force: false };
+  var chatPanelOpen = false;
+  var chatPanelSig = '';
+  var chatUnread = 0;
+  var mediaHintHidden = false;
+  var onlineModalSig = '';
 
   var dom = {};
 
@@ -270,7 +313,9 @@
         { id: 'a3', name: '따뜻한 한마디 상', winner: '다정한 관객', comment: '한마디가 오래 남는 따뜻함' },
         { id: 'a4', name: '베스트 드레서 상', winner: '반짝이는 그대', comment: '오늘 밤 가장 눈부신 스타일' }
       ],
-      gift: { title: '웰컴 기프트', message: '함께해 주셔서 진심으로 고마워요! 오늘 밤을 즐겨 주세요 ♡', allowGiftDownload: false, image: '' }
+      gift: { title: '웰컴 기프트', message: '함께해 주셔서 진심으로 고마워요! 오늘 밤을 즐겨 주세요 ♡', allowGiftDownload: false, image: '' },
+      screen: { kind: 'title', youtubeUrl: '', youtubeId: '', gsheetUrl: '', discordUrl: '', slides: [], slideIndex: 0 },
+      mcUids: []
     };
   }
   function normalizeMeta(raw) {
@@ -303,12 +348,87 @@
         message: String(g.message == null ? def.gift.message : g.message).slice(0, 240),
         allowGiftDownload: !!g.allowGiftDownload,
         image: typeof g.image === 'string' && (g.image.indexOf('data:image/') === 0 || g.image.indexOf('assetref:') === 0) ? g.image : ''
-      }
+      },
+      screen: normScreen(raw.screen),
+      mcUids: []
     };
+    if (Array.isArray(raw.mcUids)) {
+      raw.mcUids.forEach(function (u) {
+        u = String(u == null ? '' : u).slice(0, 64);
+        if (u && out.mcUids.indexOf(u) < 0 && out.mcUids.length < 20) out.mcUids.push(u);
+      });
+    }
     if (!out.awards.length) out.currentAward = 0;
     else out.currentAward = clamp(Math.round(Number(out.currentAward) || 0), 0, out.awards.length - 1);
     if (!out.screenLine) out.screenLine = currentAwardName();
     return out;
+  }
+
+  /* ── v2.0 무대 스크린 설정 정규화 · 파싱 도우미 ── */
+  function normScreen(raw) {
+    raw = (raw && typeof raw === 'object') ? raw : {};
+    var slides = [];
+    if (Array.isArray(raw.slides)) {
+      raw.slides.forEach(function (sv) {
+        if (slides.length >= SLIDE_MAX) return;
+        if (typeof sv === 'string' && (sv.indexOf('data:image/') === 0 || sv.indexOf('assetref:') === 0)) slides.push(sv);
+      });
+    }
+    var kind = SCREEN_KINDS.indexOf(raw.kind) >= 0 ? raw.kind : 'title';
+    var yUrl = String(raw.youtubeUrl || '').slice(0, 300);
+    var yId = String(raw.youtubeId || '').slice(0, 32) || parseYouTubeId(yUrl);
+    var gs = String(raw.gsheetUrl || '').slice(0, 400);
+    if (gs) {
+      var gsNorm = parseGSheetEmbed(gs);
+      if (gsNorm) gs = gsNorm;
+    }
+    var dc = String(raw.discordUrl || '').slice(0, 300);
+    if (dc) { var dcNorm = parseDiscordUrl(dc); if (dcNorm) dc = dcNorm; }
+    var idx = Math.round(Number(raw.slideIndex) || 0);
+    if (!slides.length) idx = 0; else idx = clamp(idx, 0, slides.length - 1);
+    return { kind: kind, youtubeUrl: yUrl, youtubeId: yId, gsheetUrl: gs, discordUrl: dc, slides: slides, slideIndex: idx };
+  }
+  function parseYouTubeId(url) {
+    url = String(url == null ? '' : url).trim();
+    if (!url) return '';
+    if (/^[A-Za-z0-9_-]{11}$/.test(url)) return url;
+    var m = /(?:youtube(?:-nocookie)?\.com\/(?:embed\/|watch\?(?:.*&)?v=|shorts\/|live\/|v\/|embed%2F)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(url);
+    if (m) return m[1];
+    m = /[?&]v=([A-Za-z0-9_-]{11})/.exec(url);
+    if (m) return m[1];
+    return '';
+  }
+  function parseGSheetEmbed(url) {
+    url = String(url == null ? '' : url).trim();
+    if (!url) return '';
+    if (/^https:\/\/docs\.google\.com\/presentation\/d\/[A-Za-z0-9_-]+\/embed/.test(url)) return url.slice(0, 400);
+    var m = /https?:\/\/docs\.google\.com\/presentation\/d\/([A-Za-z0-9_-]+)/.exec(url);
+    if (!m) return '';
+    return 'https://docs.google.com/presentation/d/' + m[1] + '/embed?start=false&loop=false&delayms=3000';
+  }
+  function parseDiscordUrl(url) {
+    url = String(url == null ? '' : url).trim();
+    if (!/^https?:\/\//i.test(url)) return '';
+    if (!/^https?:\/\/(?:www\.|ptb\.|canary\.)?(?:discord\.gg|discord(?:app)?\.com)\//i.test(url)) return '';
+    return url.slice(0, 300);
+  }
+  function screenCfg() { return (meta && meta.screen) ? meta.screen : { kind: 'title', slides: [], slideIndex: 0 }; }
+  function screenKind() { var s = screenCfg(); return SCREEN_KINDS.indexOf(s.kind) >= 0 ? s.kind : 'title'; }
+  function currentSlideIndex() {
+    var s = screenCfg(), n = (s.slides || []).length;
+    if (!n) return 0;
+    return clamp(Math.round(Number(s.slideIndex) || 0), 0, n - 1);
+  }
+  function slideImage(src) {
+    if (!src) return null;
+    var k = src.length + ':' + src.slice(0, 40) + src.slice(-40);
+    var img = slideImgCache[k];
+    if (!img) {
+      img = new Image();
+      img.src = src;
+      slideImgCache[k] = img;
+    }
+    return (img.complete && img.naturalWidth) ? img : null;
   }
   function currentAward() { return meta && meta.awards && meta.awards.length ? meta.awards[clamp(meta.currentAward || 0, 0, meta.awards.length - 1)] : null; }
   function currentAwardName() {
@@ -342,12 +462,21 @@
       return { id: String(g.id), name: String(g.name || '손님').slice(0, 16), avatar: SPRITE_MAP[g.avatar] ? g.avatar : 'nekonin001', text: String(g.text).slice(0, 120), ts: Number(g.ts) || Date.now() };
     }).slice(-150) : [];
     giftClaimed = lsGet(LS.claimed, false) === true;
-    /* 기프트 이미지가 localStorage 용량 때문에 비어 있으면 IndexedDB 백업에서 복원 시도 */
+    /* 기프트 이미지·슬라이드가 localStorage 용량 때문에 비어 있으면 IndexedDB 백업에서 복원 시도 */
     if (meta.gift.image === '') {
       idbGet('gift_image').then(function (v) {
         if (typeof v === 'string' && v.indexOf('data:image/') === 0 && meta.gift.image === '') {
           meta.gift.image = v;
           updateAllMetaUI();
+        }
+      }).catch(function () {});
+    }
+    if (meta.screen && (!meta.screen.slides || !meta.screen.slides.length)) {
+      idbGet('slides').then(function (arr) {
+        if (Array.isArray(arr) && arr.length && meta.screen && !meta.screen.slides.length) {
+          meta.screen.slides = arr.filter(function (s) { return typeof s === 'string' && s.indexOf('data:image/') === 0; }).slice(0, SLIDE_MAX);
+          updateAllMetaUI();
+          if (stageViewOpen) refreshStageView();
         }
       }).catch(function () {});
     }
@@ -360,10 +489,18 @@
       /* localStorage 용량 초과 등 — 이미지는 IndexedDB 에만 두고 메타는 이미지 없이 저장 */
       var copy;
       try { copy = JSON.parse(JSON.stringify(meta)); } catch (e) { copy = null; }
-      if (copy) { copy.gift.image = ''; lsSet(LS.meta, copy); }
+      if (copy) {
+        copy.gift.image = '';
+        if (copy.screen && Array.isArray(copy.screen.slides)) copy.screen.slides = [];
+        lsSet(LS.meta, copy);
+      }
     }
     if (meta && meta.gift && typeof meta.gift.image === 'string') {
       idbSet('gift_image', meta.gift.image).catch(function () {});
+    }
+    if (meta && meta.screen && Array.isArray(meta.screen.slides)) {
+      var localSlides = meta.screen.slides.filter(function (s) { return typeof s === 'string' && s.indexOf('data:image/') === 0; });
+      idbSet('slides', localSlides).catch(function () {});
     }
   }
   /* 사용자 편집 저장 → 로컬 + (방장이면) 온라인 동기화 + UI 갱신 */
@@ -540,8 +677,8 @@
   }
 
   /* ────────────────────────────── 컨페티 / 연출 ────────────────────────────── */
-  function spawnConfetti(x, y, count) {
-    var cols = pal.confetti;
+  function spawnConfetti(x, y, count, gold) {
+    var cols = gold ? GOLD_CONFETTI : pal.confetti;
     count = count || 80;
     for (var i = 0; i < count; i++) {
       var ang = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.5;
@@ -575,7 +712,22 @@
       if (p.life <= 0 || p.y > H + 60) confetti.splice(i, 1);
     }
     if (spotlightBoost > 0) spotlightBoost = Math.max(0, spotlightBoost - dt * 1.15);
-    if (podiumSpeech && Date.now() > podiumSpeech.until) podiumSpeech = null;
+    var now = Date.now();
+    if (podiumSpeech && now > podiumSpeech.until) podiumSpeech = null;
+    if (screenFlash && now > screenFlash.until) screenFlash = null;
+    Object.keys(trophies).forEach(function (u) { if (trophies[u] && now > trophies[u].until) delete trophies[u]; });
+    Object.keys(speechFx).forEach(function (u) { if (speechFx[u] && now > speechFx[u].until) delete speechFx[u]; });
+    /* 던지기 포물선 · 터짐 연출 갱신 */
+    for (var a = projectiles.length - 1; a >= 0; a--) {
+      var pr = projectiles[a];
+      if (now - pr.t0 >= pr.dur) {
+        bursts.push({ x: pr.x1, y: pr.y1, item: pr.item, t0: now, dur: 560, seed: (Math.floor(pr.x1) + Math.floor(pr.y0)) % 97 });
+        projectiles.splice(a, 1);
+      }
+    }
+    for (var b = bursts.length - 1; b >= 0; b--) {
+      if (now - bursts[b].t0 >= bursts[b].dur) bursts.splice(b, 1);
+    }
   }
   function playAwardFx(idx, remote) {
     var a = meta.awards[idx] || null;
@@ -586,16 +738,64 @@
     if (a) {
       var text = '🏆 ' + (a.winner || a.name) + (a.comment ? ' — ' + a.comment : '');
       podiumSpeech = { text: text, until: Date.now() + 6000 };
+      screenFlash = { kind: 'award', award: a.name || '', winner: a.winner || '', message: a.comment || '', until: Date.now() + 8000 };
     }
     if (remote && a) showToast(t('toast.awardRemote', { name: a.name || '' }), 3200);
   }
-  function acceptanceSpeech() {
-    player.speech = t('speech.accept');
-    player.speechUntil = Date.now() + 5600;
-    spawnConfetti(480, 270, 120);
-    spawnConfetti(player.x, player.y - 40, 36);
+  /* v2.0 — 고정 문구 대신 직접 입력하는 수상 소감 팝업 */
+  function acceptanceSpeech(text) {
+    if (typeof text === 'string' && text.trim()) return giveSpeech(text);
+    openSpeechModal();
+    return true;
+  }
+  function openSpeechModal() {
+    modalState.speechDraft = '';
+    openModal('speech');
+  }
+  function renderSpeechModal() {
+    var html = modalHeader('🎤 ' + esc(t('speech.title')));
+    html += '<div class="modal-body"><p class="modal-sub">' + esc(t('speech.sub')) + '</p>';
+    html += '<div class="field"><label for="speechInput">' + esc(t('speech.label')) + '</label>';
+    html += '<input id="speechInput" class="input" type="text" maxlength="120" autocomplete="off" placeholder="' + esc(t('speech.ph')) + '" value="' + esc(modalState.speechDraft || '') + '"></div>';
+    html += '<p class="admin-note">' + esc(t('speech.note')) + '</p></div>';
+    html += '<div class="modal-foot"><button type="button" class="btn ghost" id="speechCancel">' + esc(t('common.close')) + '</button>';
+    html += '<button type="button" class="btn primary" id="speechSend">🎤 ' + esc(t('speech.send')) + '</button></div>';
+    dom.modalPanel.innerHTML = html;
+    bindModalClose();
+    var inp = $('speechInput');
+    try { inp.focus(); } catch (e) {}
+    inp.addEventListener('input', function () { modalState.speechDraft = inp.value; });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitSpeech(); } });
+    $('speechCancel').addEventListener('click', closeModal);
+    $('speechSend').addEventListener('click', submitSpeech);
+    function submitSpeech() {
+      var text = (inp.value || '').trim();
+      giveSpeech(text || t('speech.default'));
+      closeModal();
+    }
+  }
+  function giveSpeech(text) {
+    text = String(text == null ? '' : text).trim().slice(0, 120) || t('speech.default');
+    var idn = myChatIdentity();
+    var now = Date.now();
+    var entry = { id: 's-' + now.toString(36) + '-' + uidShort(), kind: 'speech', uid: idn.uid, nick: idn.nick, avatar: idn.avatar, text: text, ts: now, _at: now };
+    player.bubble = text.slice(0, 60); player.bubbleAt = now;
+    player.speech = text; player.speechUntil = now + 7000;
+    pushChatEntry(entry);
+    playSpeechFx(entry, false);
+    if (window.AwardsOnline && window.AwardsOnline.requestPresence) window.AwardsOnline.requestPresence();
+    return true;
+  }
+  function playSpeechFx(entry, remote) {
+    var now = Date.now();
+    var uid = entry.uid || 'local';
+    speechFx[uid] = { text: entry.text, nick: entry.nick || '', until: now + 7500 };
+    podiumSpeech = { text: '🏆 ' + (entry.nick || '') + ' — ' + entry.text, until: now + 7500 };
+    spawnConfetti(480, 250, 110);
+    spawnConfetti(390, 330, 30);
+    spawnConfetti(570, 330, 30);
     spotlightBoost = 2.9;
-    showToast(t('toast.speech'));
+    if (remote) showToast(t('toast.speechRemote', { name: entry.nick || '' }), 3000);
   }
   function announceAward(idx) {
     if (!meta.awards.length) { showToast(t('toast.noAwards')); return false; }
@@ -616,6 +816,454 @@
   function announceNextAward() {
     if (!meta.awards.length) { showToast(t('toast.noAwards')); return false; }
     return announceAward(((meta.currentAward || 0) + 1) % meta.awards.length);
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
+     v2.0 — MC · 채팅 · 감정표현 · 던지기 · 상 건네기 · 무대 보기
+     ══════════════════════════════════════════════════════════════════════ */
+  function myUid() { return (onlineStatus && onlineStatus.joined && onlineStatus.uid) ? onlineStatus.uid : ''; }
+  function isHostOnline() {
+    if (!onlineStatus.joined) return true;      /* 로컬(혼자) 모드 = 주최자 겸 MC */
+    return !!(onlineStatus.owner && onlineStatus.uid && onlineStatus.owner === onlineStatus.uid);
+  }
+  function isMcUid(uid) {
+    if (!uid) return false;
+    if (onlineStatus.owner && uid === onlineStatus.owner) return true;
+    var mc = (meta && meta.mcUids) || [];
+    return mc.indexOf(uid) >= 0;
+  }
+  function amIMc() {
+    if (!onlineStatus.joined) return true;
+    if (isHostOnline()) return true;
+    var mc = (meta && meta.mcUids) || [];
+    return !!onlineStatus.uid && mc.indexOf(onlineStatus.uid) >= 0;
+  }
+  function nickOfUid(uid) {
+    if (!uid) return '';
+    if (uid === myUid() || uid === 'local') return profile.nickname || t('ticket.guest');
+    for (var i = 0; i < peers.length; i++) if (peers[i].uid === uid) return peers[i].nick;
+    return t('ticket.guest');
+  }
+  function updateMcUi() {
+    var mc = amIMc();
+    if (dom.giveBtn) dom.giveBtn.classList.toggle('hidden', !mc);
+    if (dom.svGiveBtn) dom.svGiveBtn.classList.toggle('hidden', !mc);
+  }
+  function pushMyFx(fx) {
+    if (!fx || !fx.id) return;
+    appliedFxIds[fx.id] = true;
+    if (window.AwardsOnline && window.AwardsOnline.isConnected && window.AwardsOnline.isConnected() && window.AwardsOnline.triggerFx) {
+      window.AwardsOnline.triggerFx(fx);
+    }
+  }
+  /* ── 채팅 · 수상 소감 · 축하 공지 로그 ── */
+  function myChatIdentity() {
+    return {
+      uid: myUid() || 'local',
+      nick: (profile.nickname || t('ticket.guest')).slice(0, 16),
+      avatar: profile.avatar || 'nekonin001'
+    };
+  }
+  function pushChatEntry(entry) {
+    if (!entry || !entry.id) return false;
+    if (chatSeenIds[entry.id]) return false;
+    chatSeenIds[entry.id] = true;
+    if (entry._at == null) entry._at = Date.now();
+    chatLog.push(entry);
+    if (chatLog.length > CHAT_MAX) chatLog = chatLog.slice(-CHAT_MAX);
+    renderChatPanel();
+    if (window.AwardsOnline && window.AwardsOnline.pushChat) window.AwardsOnline.pushChat(chatLog);
+    return true;
+  }
+  function sendChat(text) {
+    text = String(text == null ? '' : text).trim().slice(0, 80);
+    if (!text) return false;
+    var idn = myChatIdentity();
+    var now = Date.now();
+    player.bubble = text.slice(0, 60); player.bubbleAt = now;
+    pushChatEntry({ id: 'c-' + now.toString(36) + '-' + uidShort(), kind: 'say', uid: idn.uid, nick: idn.nick, avatar: idn.avatar, text: text, ts: now, _at: now });
+    if (window.AwardsOnline && window.AwardsOnline.requestPresence) window.AwardsOnline.requestPresence();
+    return true;
+  }
+  function applyRemoteChat(list) {
+    try {
+      list = list || [];
+      var remoteIds = {};
+      var merged = [];
+      list.forEach(function (m) {
+        if (!m || !m.id) return;
+        remoteIds[m.id] = true;
+        var local = null;
+        for (var i = 0; i < chatLog.length; i++) if (chatLog[i].id === m.id) { local = chatLog[i]; break; }
+        merged.push(local || { id: m.id, kind: m.kind, uid: m.uid, nick: m.nick, avatar: m.avatar, text: m.text, ts: m.ts, _at: Date.now() });
+      });
+      var missing = [];
+      chatLog.forEach(function (c) { if (!remoteIds[c.id]) missing.push(c); });
+      missing.forEach(function (c) { merged.push(c); });
+      /* 모든 시각이 '내 기기 로컬 시계'(_at)라 기기 시계 오차와 무관하게 시간순 정렬이 맞다 (안정 정렬) */
+      merged.sort(function (a, b) { return (a._at || 0) - (b._at || 0); });
+      if (merged.length > CHAT_MAX) merged = merged.slice(-CHAT_MAX);
+      var changed = merged.length !== chatLog.length;
+      if (!changed) { for (var k = 0; k < merged.length; k++) if (merged[k].id !== chatLog[k].id) { changed = true; break; } }
+      chatLog = merged;
+      var first = !chatInitDone;
+      chatInitDone = true;
+      var fresh = 0;
+      chatLog.forEach(function (c) {
+        if (chatSeenIds[c.id]) return;
+        chatSeenIds[c.id] = true;
+        if (first) return;
+        fresh++;
+        if (c.kind === 'speech') playSpeechFx(c, true);
+        else if (c.kind === 'award') showToast(t('toast.awardGivenRemote', { text: c.text }), 3600);
+      });
+      if (fresh && !chatPanelOpen) chatUnread += fresh;
+      if (changed || fresh) renderChatPanel();
+      /* 아직 원격에 반영 안 된 '방금 보낸 메시지'만 다시 올린다 (원격에서 잘려나간 오래된 메시지는 되살리지 않음) */
+      var newestRemoteAt = 0;
+      chatLog.forEach(function (c) { if (remoteIds[c.id] && (c._at || 0) > newestRemoteAt) newestRemoteAt = c._at || 0; });
+      var pending = missing.filter(function (c) { return (c._at || 0) >= newestRemoteAt; });
+      if (pending.length && window.AwardsOnline && window.AwardsOnline.pushChat) window.AwardsOnline.pushChat(chatLog);
+    } catch (e) {}
+  }
+  function renderChatPanel() {
+    var listEl = $('chatList');
+    var cnt = $('chatCount');
+    if (cnt) cnt.textContent = chatLog.length ? '(' + chatLog.length + ')' : '';
+    var badge = $('chatUnread');
+    if (badge) {
+      badge.textContent = chatUnread > 99 ? '99+' : String(chatUnread);
+      badge.classList.toggle('hidden', chatUnread <= 0 || chatPanelOpen);
+    }
+    if (!listEl) return;
+    var sig = JSON.stringify(chatLog.map(function (c) { return [c.id, c.kind, c.nick, c.avatar, c.text]; }));
+    if (sig === chatPanelSig) return;
+    chatPanelSig = sig;
+    if (!chatLog.length) { listEl.innerHTML = '<div class="chat-empty">' + esc(t('chat.empty')) + '</div>'; return; }
+    var existing = {};
+    Array.prototype.forEach.call(listEl.children, function (ch) { var id = ch.getAttribute('data-chat-id'); if (id) existing[id] = ch; });
+    Array.prototype.slice.call(listEl.children).forEach(function (ch) { if (!ch.getAttribute('data-chat-id')) listEl.removeChild(ch); });
+    var prev = null;
+    chatLog.forEach(function (c) {
+      var node = existing[c.id];
+      if (!node) {
+        node = document.createElement('div');
+        node.className = 'chat-item kind-' + (c.kind || 'say');
+        node.setAttribute('data-chat-id', c.id);
+        var av = document.createElement('span'); av.className = 'chat-av';
+        av.style.backgroundImage = "url('" + ((SPRITE_MAP[c.avatar] || SPRITES[0]).src) + "')";
+        var main = document.createElement('div'); main.className = 'chat-main';
+        var metaEl = document.createElement('div'); metaEl.className = 'chat-meta';
+        if (c.kind === 'speech') {
+          var bd = document.createElement('span'); bd.className = 'chat-badge speech'; bd.textContent = '🏆 ' + t('chat.speechBadge');
+          metaEl.appendChild(bd);
+        } else if (c.kind === 'award') {
+          var bd2 = document.createElement('span'); bd2.className = 'chat-badge award'; bd2.textContent = '🏆 ' + t('chat.awardBadge');
+          metaEl.appendChild(bd2);
+        }
+        var nm = document.createElement('span'); nm.className = 'chat-nick'; nm.textContent = c.nick || '손님';
+        var tm = document.createElement('span'); tm.className = 'chat-time'; tm.textContent = fmtGbTime(c._at || c.ts);
+        metaEl.appendChild(nm); metaEl.appendChild(tm);
+        var tx = document.createElement('div'); tx.className = 'chat-text'; tx.textContent = c.text;
+        main.appendChild(metaEl); main.appendChild(tx);
+        node.appendChild(av); node.appendChild(main);
+      }
+      var wantNext = prev ? prev.nextSibling : listEl.firstChild;
+      if (wantNext !== node) listEl.insertBefore(node, wantNext);
+      prev = node;
+    });
+    var ids = {}; chatLog.forEach(function (c) { ids[c.id] = true; });
+    Array.prototype.slice.call(listEl.children).forEach(function (ch) { var id = ch.getAttribute('data-chat-id'); if (id && !ids[id]) listEl.removeChild(ch); });
+    listEl.scrollTop = listEl.scrollHeight;
+  }
+  function setChatPanel(open) {
+    chatPanelOpen = !!open;
+    if (dom.chatPanel) dom.chatPanel.classList.toggle('hidden', !chatPanelOpen);
+    if (dom.chatToggleBtn) dom.chatToggleBtn.setAttribute('aria-expanded', chatPanelOpen ? 'true' : 'false');
+    if (chatPanelOpen) { chatUnread = 0; syncDockHeight(); }
+    chatPanelSig = '';
+    renderChatPanel();
+  }
+  function toggleChatPanel() { setChatPanel(!chatPanelOpen); }
+  /* ── 빠른 감정표현 8종 (이모지 + 한마디 + 살짝 통통) ── */
+  function react(idx) {
+    var r = REACTIONS[idx];
+    if (!r) return false;
+    var now = Date.now();
+    var text = r.emoji + ' ' + r.text;
+    player.bubble = text.slice(0, 60); player.bubbleAt = now; player.bounceAt = now;
+    pushMyFx({ id: 'fx-' + now + '-' + uidShort(), kind: 'reaction', emoji: r.emoji, text: r.text, ts: now });
+    if (window.AwardsOnline && window.AwardsOnline.requestPresence) window.AwardsOnline.requestPresence();
+    return true;
+  }
+  function applyReactionFx(fx) {
+    var uid = fx._by || '';
+    if (uid && uid === myUid()) return;
+    var text = String(fx.emoji || '') + ' ' + String(fx.text || '');
+    var now = Date.now();
+    for (var i = 0; i < peers.length; i++) {
+      if (peers[i].uid === uid) {
+        peers[i].bubble = text.slice(0, 60); peers[i].bubbleAt = now; peers[i].bubbleRecvAt = now; peers[i].bounceAt = now;
+        break;
+      }
+    }
+  }
+  /* ── 꽃 · 토마토 던지기 ── */
+  function addProjectile(p) {
+    projectiles.push(p);
+    if (projectiles.length > 24) projectiles.splice(0, projectiles.length - 24);
+  }
+  function throwItem(item) {
+    if (item !== 'flower' && item !== 'tomato') return false;
+    var now = Date.now();
+    if (now - lastThrowAt < THROW_COOLDOWN_MS) return false;
+    lastThrowAt = now;
+    throwCount++;
+    var x0 = player.x, y0 = player.y - 46;
+    if (player.seat) { var s = seatById(player.seat); if (s) { x0 = s.sx; y0 = s.sy - 54; } }
+    var x1 = 480 + (Math.random() * 120 - 60), y1 = 322 + Math.random() * 26;
+    var fx = { id: 'fx-' + now + '-' + uidShort(), kind: 'throw', item: item, x0: Math.round(x0), y0: Math.round(y0), x1: Math.round(x1), y1: Math.round(y1), ts: now };
+    addProjectile({ id: fx.id, item: item, x0: x0, y0: y0, x1: x1, y1: y1, t0: now, dur: 760, arc: 170 });
+    pushMyFx(fx);
+    return true;
+  }
+  /* ── 🏆 상 건네기 (MC · 방장) ── */
+  function openGiveAwardModal() {
+    if (!amIMc()) { showToast(t('give.noPerm')); return; }
+    modalState.giveDraft = { targetUid: '', awardSel: '0', awardCustom: '', message: '' };
+    openModal('giveAward');
+  }
+  function renderGiveAwardModal() {
+    var d = modalState.giveDraft || (modalState.giveDraft = { targetUid: '', awardSel: '0', awardCustom: '', message: '' });
+    var html = modalHeader('🏆 ' + esc(t('give.title')));
+    html += '<div class="modal-body"><p class="modal-sub">' + esc(t('give.sub')) + '</p>';
+    /* 대상자 */
+    html += '<div class="field"><label for="giveTarget">' + esc(t('give.target')) + '</label><select id="giveTarget" class="input select">';
+    html += '<option value="">' + esc(t('give.targetStage')) + '</option>';
+    html += '<option value="' + esc(myUid() || 'local') + '">' + esc(t('give.targetMe', { name: profile.nickname || t('ticket.guest') })) + '</option>';
+    peers.forEach(function (p) {
+      html += '<option value="' + esc(p.uid) + '">' + esc((isMcUid(p.uid) ? '🎤 ' : '') + (p.nick || '손님')) + '</option>';
+    });
+    html += '</select></div>';
+    /* 시상 부문 */
+    html += '<div class="field"><label for="giveAwardSel">' + esc(t('give.award')) + '</label><select id="giveAwardSel" class="input select">';
+    meta.awards.forEach(function (a, i) {
+      html += '<option value="' + i + '">' + esc(a.name || ('부문 ' + (i + 1))) + '</option>';
+    });
+    html += '<option value="__custom__">' + esc(t('give.awardCustomOpt')) + '</option></select></div>';
+    html += '<div class="field' + (d.awardSel === '__custom__' ? '' : ' hidden') + '" id="giveAwardCustomField"><label for="giveAwardCustom">' + esc(t('give.awardCustomLabel')) + '</label><input id="giveAwardCustom" class="input" type="text" maxlength="60" autocomplete="off" placeholder="' + esc(t('give.awardCustomPh')) + '" value="' + esc(d.awardCustom) + '"></div>';
+    /* 축하 한마디 */
+    html += '<div class="field"><label for="giveAwardMsg">' + esc(t('give.message')) + '</label><input id="giveAwardMsg" class="input" type="text" maxlength="80" autocomplete="off" placeholder="' + esc(t('give.messagePh')) + '" value="' + esc(d.message) + '"></div>';
+    html += '<p class="admin-note">' + esc(t('give.note')) + '</p></div>';
+    html += '<div class="modal-foot"><button type="button" class="btn ghost" id="giveCancel">' + esc(t('common.close')) + '</button>';
+    html += '<button type="button" class="btn primary" id="giveSubmit">🏆 ' + esc(t('give.send')) + '</button></div>';
+    dom.modalPanel.innerHTML = html;
+    bindModalClose();
+    var selT = $('giveTarget'), selA = $('giveAwardSel'), cus = $('giveAwardCustom'), msg = $('giveAwardMsg');
+    selT.value = d.targetUid || '';
+    selA.value = d.awardSel || '0';
+    selT.addEventListener('change', function () { d.targetUid = selT.value; });
+    selA.addEventListener('change', function () {
+      d.awardSel = selA.value;
+      var fld = $('giveAwardCustomField');
+      if (fld) fld.classList.toggle('hidden', d.awardSel !== '__custom__');
+      if (d.awardSel === '__custom__') { try { cus.focus(); } catch (e) {} }
+    });
+    cus.addEventListener('input', function () { d.awardCustom = cus.value; });
+    msg.addEventListener('input', function () { d.message = msg.value; });
+    $('giveCancel').addEventListener('click', closeModal);
+    $('giveSubmit').addEventListener('click', function () {
+      d.targetUid = selT.value; d.awardSel = selA.value; d.awardCustom = cus.value; d.message = msg.value;
+      var awardName = '';
+      if (d.awardSel === '__custom__') awardName = (d.awardCustom || '').trim();
+      else { var aw = meta.awards[Number(d.awardSel) || 0]; awardName = aw ? aw.name : ''; }
+      if (!awardName) { showToast(t('give.needAward')); try { (d.awardSel === '__custom__' ? cus : selA).focus(); } catch (e) {} return; }
+      doGiveAward({ targetUid: d.targetUid, award: awardName, message: d.message });
+      modalState.giveDraft = null;
+      closeModal();
+    });
+  }
+  function doGiveAward(opts) {
+    if (!amIMc()) return false;
+    opts = opts || {};
+    var targetUid = String(opts.targetUid || '');
+    var targetNick = t('give.stageTarget');
+    if (targetUid) {
+      if (targetUid === 'local' || targetUid === myUid()) { targetUid = myUid() || 'local'; targetNick = profile.nickname || t('ticket.guest'); }
+      else { targetNick = nickOfUid(targetUid) || opts.targetNick || t('ticket.guest'); }
+    }
+    var award = String(opts.award || '').trim().slice(0, 60) || (meta.awards[0] ? meta.awards[0].name : t('give.defaultAward'));
+    var message = String(opts.message || '').trim().slice(0, 80);
+    var idn = myChatIdentity();
+    var now = Date.now();
+    var fx = { id: 'fx-' + now + '-' + uidShort(), kind: 'give', targetUid: targetUid, targetNick: targetNick, award: award, message: message, by: idn.uid, byNick: idn.nick, ts: now };
+    var notice = {
+      id: 'a-' + now.toString(36) + '-' + uidShort(), kind: 'award', uid: idn.uid, nick: idn.nick, avatar: idn.avatar,
+      text: '🏆 ' + award + ' — ' + targetNick + (message ? ': ' + message : ''), ts: now, _at: now
+    };
+    pushChatEntry(notice);
+    playGiveFx(fx, false);
+    pushMyFx(fx);
+    return true;
+  }
+  function playGiveFx(fx, remote) {
+    var now = Date.now();
+    screenFlash = { kind: 'give', award: fx.award || '', winner: fx.targetNick || t('give.stageTarget'), message: fx.message || '', until: now + 9000 };
+    spawnConfetti(480, 250, 150, true);
+    spawnConfetti(330, 330, 40, true);
+    spawnConfetti(630, 330, 40, true);
+    spotlightBoost = 2.9;
+    podiumSpeech = { text: '🏆 ' + (fx.award || '') + ' — ' + (fx.targetNick || '') + (fx.message ? ' · ' + fx.message : ''), until: now + 8000 };
+    if (fx.targetUid) trophies[fx.targetUid] = { award: fx.award || '', until: now + 12000 };
+    showToast(remote ? t('toast.giveRemote', { award: fx.award || '', name: fx.targetNick || '' }) : t('toast.giveDone', { award: fx.award || '', name: fx.targetNick || '' }), 3400);
+  }
+  /* ── 🎤 사회자(MC) 지정/해제 — 방장 전용 ── */
+  function toggleMc(uid) {
+    if (!onlineStatus.joined || !onlineStatus.owner || onlineStatus.owner !== onlineStatus.uid) { showToast(t('mc.onlyHost')); return false; }
+    uid = String(uid || '');
+    if (!uid || uid === onlineStatus.owner) return false;
+    if (!meta.mcUids) meta.mcUids = [];
+    var i = meta.mcUids.indexOf(uid);
+    var nm = nickOfUid(uid);
+    if (i >= 0) { meta.mcUids.splice(i, 1); showToast(t('mc.revoked', { name: nm })); }
+    else { meta.mcUids.push(uid); showToast(t('mc.granted', { name: nm })); }
+    commitMeta({ silentAdmin: true });
+    updateMcUi();
+    updateOnlineModalLive();
+    return true;
+  }
+  /* ── 📺 무대 보기 오버레이 ── */
+  function openStageView() {
+    if (currentScreen !== 'map') return false;
+    if (!player.seat) { showToast(t('stageView.needSeat')); return false; }
+    if (modalState.open) closeModal();
+    stageViewOpen = true;
+    mediaHintHidden = false;
+    if (dom.stageView) dom.stageView.classList.remove('hidden');
+    document.body.classList.add('stage-view-open');
+    stageViewSize = { w: 0, h: 0, dpr: 0 };
+    refreshStageView();
+    drawStageViewNow();
+    return true;
+  }
+  function closeStageView() {
+    if (!stageViewOpen) return;
+    stageViewOpen = false;
+    if (dom.stageView) dom.stageView.classList.add('hidden');
+    document.body.classList.remove('stage-view-open');
+    if (dom.svMedia) { dom.svMedia.innerHTML = ''; dom.svMedia.setAttribute('data-sig', ''); }
+    mediaHintHidden = false;
+  }
+  function drawStageViewNow() { try { drawStageView(lastFrameT || performance.now()); } catch (e) {} }
+  function refreshStageView() {
+    if (!stageViewOpen) return;
+    renderStageMedia();
+    updateStageNav();
+  }
+  function updateStageNav() {
+    var cfg = screenCfg();
+    var n = (cfg.slides || []).length;
+    var isSlides = screenKind() === 'slides' && n > 1;
+    if (dom.svSlides) dom.svSlides.classList.toggle('hidden', !isSlides);
+    if (dom.svSlideNote) {
+      var showNote = screenKind() === 'slides' && n > 1 && !amIMc();
+      dom.svSlideNote.classList.toggle('hidden', !showNote);
+      if (showNote) dom.svSlideNote.textContent = t('stageView.guestSlideNote');
+    }
+    if (isSlides) {
+      var idx = currentSlideIndex();
+      if (dom.svSlideNum) dom.svSlideNum.textContent = (idx + 1) + ' / ' + n;
+      if (dom.svPrev) dom.svPrev.disabled = !amIMc();
+      if (dom.svNext) dom.svNext.disabled = !amIMc();
+    }
+    if (dom.svAwardName) {
+      var aw = currentAward();
+      dom.svAwardName.textContent = aw ? (aw.name || '—') : (currentScreenLine() || '—');
+      if (dom.svAwardWinner) dom.svAwardWinner.textContent = aw && aw.winner ? ('🏆 ' + aw.winner) : '';
+      if (dom.svAwardComment) dom.svAwardComment.textContent = aw && aw.comment ? aw.comment : '';
+    }
+    updateMcUi();
+  }
+  function renderStageMedia() {
+    if (!dom.svMedia) return;
+    var cfg = screenCfg();
+    var kind = screenKind();
+    var sig = kind + '|' + (cfg.youtubeId || '') + '|' + (cfg.gsheetUrl || '') + '|' + (cfg.discordUrl || '') + '|' + ((cfg.slides || []).length) + '|' + currentSlideIndex();
+    if (dom.svMedia.getAttribute('data-sig') === sig) return;
+    dom.svMedia.setAttribute('data-sig', sig);
+    if (kind === 'title') {
+      dom.svMedia.innerHTML = '';
+      dom.svMedia.classList.add('hidden');
+      return;
+    }
+    dom.svMedia.classList.remove('hidden');
+    mediaHintHidden = false;
+    if (kind === 'youtube') {
+      var vid = cfg.youtubeId || parseYouTubeId(cfg.youtubeUrl);
+      if (!vid) { dom.svMedia.innerHTML = '<div class="sv-media-empty">' + esc(t('admin.screen.ytBad')) + '</div>'; return; }
+      dom.svMedia.innerHTML =
+        '<div class="sv-frame-wrap" id="svYtWrap">' +
+        '<iframe id="svFrame" class="sv-frame" src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(vid) + '?mute=0&amp;rel=0&amp;playsinline=1&amp;modestbranding=1" title="YouTube" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>' +
+        '<div class="sv-play-hint" id="svPlayHint">' + esc(t('stageView.playHint')) + '</div>' +
+        '</div>';
+    } else if (kind === 'gsheet') {
+      var gs = parseGSheetEmbed(cfg.gsheetUrl) || '';
+      if (!gs) { dom.svMedia.innerHTML = '<div class="sv-media-empty">' + esc(t('admin.screen.gsBad')) + '</div>'; return; }
+      dom.svMedia.innerHTML =
+        '<div class="sv-frame-wrap" id="svGsWrap">' +
+        '<iframe id="svFrame" class="sv-frame" src="' + esc(gs) + '" title="Google Slides" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>' +
+        '</div>' +
+        '<p class="sv-media-note">' + esc(t('stageView.gsNote')) + '</p>';
+    } else if (kind === 'slides') {
+      var slides = cfg.slides || [];
+      var idx = currentSlideIndex();
+      var src = slides[idx] || '';
+      if (!src) { dom.svMedia.innerHTML = '<div class="sv-media-empty">' + esc(t('admin.screen.slEmpty')) + '</div>'; return; }
+      dom.svMedia.innerHTML =
+        '<div class="sv-slide-box"><img id="svSlideImg" class="sv-slide-img" alt="' + esc(t('stageView.slideAlt', { n: idx + 1 })) + '" src="' + esc(src) + '"></div>' +
+        '<div class="sv-slide-num-big" id="svSlideNumBig">' + (idx + 1) + ' / ' + slides.length + '</div>';
+    } else if (kind === 'discord') {
+      var du = cfg.discordUrl || '';
+      dom.svMedia.innerHTML =
+        '<div class="sv-discord">' +
+        '<div class="sv-discord-ico" aria-hidden="true">🎧</div>' +
+        '<p class="sv-discord-title">' + esc(t('stageView.discordTitle')) + '</p>' +
+        (du ? '<a class="btn primary sv-discord-btn" id="svDiscordOpen" href="' + esc(du) + '" target="_blank" rel="noopener noreferrer">' + esc(t('stageView.discordOpen')) + '</a>' : '<div class="sv-media-empty">' + esc(t('admin.screen.dcBad')) + '</div>') +
+        '</div>';
+    }
+  }
+  function hideMediaHint() {
+    if (mediaHintHidden) return;
+    mediaHintHidden = true;
+    var h = $('svPlayHint');
+    if (h) h.classList.add('hidden');
+  }
+  function changeSlide(delta) {
+    if (screenKind() !== 'slides') return false;
+    var n = (screenCfg().slides || []).length;
+    if (!n) return false;
+    if (!amIMc()) { showToast(t('stageView.onlyHost')); return false; }
+    var idx = (currentSlideIndex() + (Number(delta) || 0) + n) % n;
+    meta.screen.slideIndex = idx;
+    persistMeta();
+    updateAllMetaUI();
+    refreshStageView();
+    if (window.AwardsOnline && window.AwardsOnline.isConnected && window.AwardsOnline.isConnected() && window.AwardsOnline.setSlideIndex) {
+      window.AwardsOnline.setSlideIndex(idx);
+    }
+    return true;
+  }
+  function applyRemoteSlide(n) {
+    if (!meta || !meta.screen) return;
+    var len = (meta.screen.slides || []).length;
+    if (!len) return;
+    n = clamp(Math.round(Number(n) || 0), 0, len - 1);
+    if (meta.screen.slideIndex === n) return;
+    meta.screen.slideIndex = n;
+    persistMeta();
+    updateAllMetaUI();
+    refreshStageView();
+    showToast(t('stageView.slideMoved', { n: n + 1, total: len }), 2200);
   }
 
   /* ────────────────────────────── 드링크 ────────────────────────────── */
@@ -909,43 +1557,8 @@
     /* 스캔라인 */
     c.fillStyle = 'rgba(255,255,255,0.03)';
     for (var ly = s.y; ly < s.y + s.h; ly += 4) c.fillRect(s.x, ly, s.w, 1);
-    /* 스크린 내용 */
-    c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-    c.fillStyle = p.gold;
-    c.font = fontSmall(11);
-    c.fillText('★  AWARDS NIGHT  ★', 480, s.y + 20);
-    /* 제목 */
-    var title = meta.title || '';
-    var fs = fitSize(c, title, s.w - 28, 700, 24, 13);
-    c.font = fontPx(fs, 700);
-    c.fillStyle = '#fff7e6';
-    c.fillText(ellipsize(c, title, s.w - 28), 480, s.y + 46);
-    /* 구분선 */
-    c.fillStyle = p.gold; c.globalAlpha = 0.7; c.fillRect(330, s.y + 55, 300, 1.5); c.globalAlpha = 1;
-    /* 현재 부문 (screenLine) */
-    var line = currentScreenLine() || t('screen.empty');
-    var fs2 = fitSize(c, line, s.w - 28, 700, 18, 11);
-    c.font = fontPx(fs2, 700);
-    c.fillStyle = p.screenText;
-    c.fillText(ellipsize(c, line, s.w - 28), 480, s.y + 78);
-    /* 수상자 */
-    var aw = currentAward();
-    if (aw && aw.winner) {
-      var wtxt = '★ ' + aw.winner + ' ★';
-      var fs3 = fitSize(c, wtxt, s.w - 36, 700, 15, 10);
-      c.font = fontPx(fs3, 700);
-      c.fillStyle = p.screenSub;
-      c.fillText(ellipsize(c, wtxt, s.w - 36), 480, s.y + 101);
-      if (aw.comment) {
-        c.font = fontSmall(11);
-        c.fillStyle = 'rgba(245,240,255,0.82)';
-        c.fillText(ellipsize(c, aw.comment, s.w - 30), 480, s.y + 123);
-      }
-    } else {
-      c.font = fontSmall(11);
-      c.fillStyle = 'rgba(245,240,255,0.7)';
-      c.fillText(t('screen.empty'), 480, s.y + 104);
-    }
+    /* 스크린 내용 (v2.0: 제목 · YouTube · Google Slides · 이미지 슬라이드 · Discord · 수상 플래시) */
+    drawScreenBody(c, s, tNow, false);
     /* 스크린 하단 장식 */
     c.fillStyle = p.gold; c.globalAlpha = 0.6;
     c.fillRect(464, s.y + 136, 32, 2); c.globalAlpha = 1;
@@ -960,6 +1573,137 @@
       c.beginPath(); c.arc(pt[0], pt[1], 13, 0, Math.PI * 2); c.fill();
       c.fillStyle = p.goldL; starPath(c, pt[0], pt[1], 5, 7, 3); c.fill();
     });
+  }
+
+  /* ── 대형 스크린 내용 (맵 · 무대 보기 공용) ── */
+  function drawScreenBody(c, s, tNow, forStageView) {
+    var p = pal;
+    var cx = s.x + s.w / 2;
+    /* ① 발표 플래시 — 부문 발표 / MC 상 건네기 */
+    if (screenFlash && Date.now() < screenFlash.until) {
+      var fl = screenFlash;
+      c.save();
+      c.beginPath(); c.rect(s.x, s.y, s.w, s.h); c.clip();
+      var g2 = c.createLinearGradient(s.x, s.y, s.x, s.y + s.h);
+      g2.addColorStop(0, 'rgba(70,46,8,0.95)'); g2.addColorStop(1, 'rgba(32,19,4,0.95)');
+      c.fillStyle = g2; c.fillRect(s.x, s.y, s.w, s.h);
+      var tt = tNow / 1000;
+      for (var i = 0; i < 9; i++) {
+        var sx = s.x + ((i * 47 + Math.floor(tt * 26)) % s.w);
+        var sy = s.y + 8 + ((i * 53) % Math.max(10, s.h - 16));
+        c.fillStyle = 'rgba(255,233,168,' + (0.22 + 0.22 * Math.sin(tt * 4 + i)) + ')';
+        starPath(c, sx, sy, 4, 5, 2); c.fill();
+      }
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = p.gold; c.font = fontSmall(10);
+      c.fillText('★  ' + (fl.kind === 'give' ? 'AWARD PRESENTED' : 'NOW ANNOUNCING') + '  ★', cx, s.y + 17);
+      var t1 = fl.award || '';
+      var f1 = fitSize(c, t1, s.w - 26, 700, 22, 12);
+      c.font = fontPx(f1, 700); c.fillStyle = '#fff3c4';
+      c.fillText(ellipsize(c, t1, s.w - 26), cx, s.y + s.h * 0.40);
+      var t2 = '🏆 ' + (fl.winner || '');
+      var f2 = fitSize(c, t2, s.w - 30, 700, 16, 10);
+      c.font = fontPx(f2, 700); c.fillStyle = '#ffe9a8';
+      c.fillText(ellipsize(c, t2, s.w - 30), cx, s.y + s.h * 0.60);
+      if (fl.message) {
+        c.font = fontSmall(11); c.fillStyle = 'rgba(255,247,230,0.92)';
+        c.fillText(ellipsize(c, fl.message, s.w - 28), cx, s.y + s.h * 0.78);
+      }
+      c.restore();
+      return;
+    }
+    var kind = screenKind();
+    /* ② 이미지 슬라이드 */
+    if (kind === 'slides') {
+      var arr = screenCfg().slides || [];
+      var idx = currentSlideIndex();
+      var img = slideImage(arr[idx] || '');
+      c.save();
+      c.beginPath(); c.rect(s.x, s.y, s.w, s.h); c.clip();
+      if (img) {
+        var sc = Math.max(s.w / img.naturalWidth, s.h / img.naturalHeight);
+        var dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
+        c.drawImage(img, s.x + (s.w - dw) / 2, s.y + (s.h - dh) / 2, dw, dh);
+      } else {
+        c.fillStyle = p.screenText; c.font = fontSmall(12); c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText((idx + 1) + ' / ' + Math.max(1, arr.length) + '  ' + t('screen.slide'), cx, s.y + s.h / 2);
+      }
+      c.restore();
+      if (arr.length) {
+        fillRR(c, s.x + s.w - 56, s.y + s.h - 22, 48, 16, 6, 'rgba(10,7,22,0.82)');
+        c.fillStyle = '#ffe9a8'; c.font = fontTiny(9); c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText((idx + 1) + ' / ' + arr.length, s.x + s.w - 32, s.y + s.h - 13);
+      }
+      return;
+    }
+    /* ③ YouTube */
+    if (kind === 'youtube') {
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      var cy = s.y + s.h * 0.40;
+      c.fillStyle = '#ff3d3d'; c.beginPath(); c.arc(cx, cy, 19, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.moveTo(cx - 6, cy - 9); c.lineTo(cx + 10, cy); c.lineTo(cx - 6, cy + 9); c.closePath(); c.fill();
+      c.fillStyle = p.screenText; c.font = fontPx(14, 700);
+      c.fillText('YouTube', cx, s.y + s.h * 0.67);
+      c.fillStyle = 'rgba(245,240,255,0.82)'; c.font = fontSmall(10);
+      c.fillText(forStageView ? t('screen.youtubeStage') : t('screen.youtubeMap'), cx, s.y + s.h * 0.83);
+      return;
+    }
+    /* ④ Google Slides */
+    if (kind === 'gsheet') {
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = '#fbbc04'; fillRR(c, cx - 22, s.y + s.h * 0.40 - 20, 44, 40, 6, '#fbbc04');
+      c.fillStyle = '#fff'; fillRR(c, cx - 14, s.y + s.h * 0.40 - 12, 28, 24, 3, '#ffffff');
+      c.fillStyle = '#fbbc04'; c.fillRect(cx - 10, s.y + s.h * 0.40 - 4, 20, 3); c.fillRect(cx - 10, s.y + s.h * 0.40 + 3, 14, 3);
+      c.fillStyle = p.screenText; c.font = fontPx(14, 700);
+      c.fillText('Google Slides', cx, s.y + s.h * 0.68);
+      c.fillStyle = 'rgba(245,240,255,0.82)'; c.font = fontSmall(10);
+      c.fillText(forStageView ? t('screen.gsheetStage') : t('screen.gsheetMap'), cx, s.y + s.h * 0.83);
+      return;
+    }
+    /* ⑤ Discord */
+    if (kind === 'discord') {
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      fillRR(c, cx - 26, s.y + s.h * 0.40 - 22, 52, 44, 10, '#5865f2');
+      c.fillStyle = '#fff'; c.font = fontPx(22, 700); c.fillText('🎧', cx, s.y + s.h * 0.40 + 1);
+      c.fillStyle = p.screenText; c.font = fontPx(14, 700);
+      c.fillText('Discord', cx, s.y + s.h * 0.68);
+      c.fillStyle = 'rgba(245,240,255,0.82)'; c.font = fontSmall(10);
+      c.fillText(forStageView ? t('screen.discordStage') : t('screen.discordMap'), cx, s.y + s.h * 0.83);
+      return;
+    }
+    /* ⑥ 기본: 제목 · 현재 부문 · 수상자 */
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    c.fillStyle = p.gold;
+    c.font = fontSmall(11);
+    c.fillText('★  AWARDS NIGHT  ★', cx, s.y + 20);
+    var title = meta.title || '';
+    var fs = fitSize(c, title, s.w - 28, 700, 24, 13);
+    c.font = fontPx(fs, 700);
+    c.fillStyle = '#fff7e6';
+    c.fillText(ellipsize(c, title, s.w - 28), cx, s.y + 46);
+    c.fillStyle = p.gold; c.globalAlpha = 0.7; c.fillRect(s.x + 32, s.y + 55, s.w - 64, 1.5); c.globalAlpha = 1;
+    var line = currentScreenLine() || t('screen.empty');
+    var fs2 = fitSize(c, line, s.w - 28, 700, 18, 11);
+    c.font = fontPx(fs2, 700);
+    c.fillStyle = p.screenText;
+    c.fillText(ellipsize(c, line, s.w - 28), cx, s.y + 78);
+    var aw = currentAward();
+    if (aw && aw.winner) {
+      var wtxt = '★ ' + aw.winner + ' ★';
+      var fs3 = fitSize(c, wtxt, s.w - 36, 700, 15, 10);
+      c.font = fontPx(fs3, 700);
+      c.fillStyle = p.screenSub;
+      c.fillText(ellipsize(c, wtxt, s.w - 36), cx, s.y + 101);
+      if (aw.comment) {
+        c.font = fontSmall(11);
+        c.fillStyle = 'rgba(245,240,255,0.82)';
+        c.fillText(ellipsize(c, aw.comment, s.w - 30), cx, s.y + 123);
+      }
+    } else {
+      c.font = fontSmall(11);
+      c.fillStyle = 'rgba(245,240,255,0.7)';
+      c.fillText(t('screen.empty'), cx, s.y + 104);
+    }
   }
 
   function drawSpotlights(c, tNow) {
@@ -1267,25 +2011,55 @@
   }
 
   /* ────────────────────────────── 캐릭터 그리기 ────────────────────────────── */
-  function drawNameTag(c, name, x, y) {
+  function drawNameTag(c, name, x, y, mc) {
     name = String(name || '').slice(0, 12);
     c.font = fontPx(13, 700);
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    var w = Math.min(200, c.measureText(name).width + 18);
-    fillRR(c, x - w / 2, y - 10, w, 20, 8, 'rgba(10,7,22,0.82)');
-    strokeRR(c, x - w / 2, y - 10, w, 20, 8, 'rgba(242,201,94,0.55)', 1.2);
+    var badgeTxt = mc ? '🎤MC' : '';
+    var nameW = Math.min(180, c.measureText(name).width + 18);
+    var badgeW = 0;
+    if (mc) {
+      c.font = fontTiny(9);
+      badgeW = Math.round(c.measureText(badgeTxt).width) + 12;
+      c.font = fontPx(13, 700);
+    }
+    var w = nameW + badgeW;
+    var bx = x - w / 2;
+    fillRR(c, bx, y - 10, w, 20, 8, 'rgba(10,7,22,0.82)');
+    strokeRR(c, bx, y - 10, w, 20, 8, 'rgba(242,201,94,0.55)', 1.2);
     c.fillStyle = '#fff6e2';
-    c.fillText(ellipsize(c, name, w - 12), x, y + 1);
+    c.font = fontPx(13, 700);
+    c.fillText(ellipsize(c, name, nameW - 12), bx + nameW / 2, y + 1);
+    if (mc) {
+      var px = bx + nameW - 1;
+      fillRR(c, px, y - 8, badgeW, 16, 6, '#f2c95e');
+      c.fillStyle = '#2a1a06'; c.font = fontTiny(9);
+      c.fillText(badgeTxt, px + badgeW / 2, y + 1);
+    }
   }
-  function drawBubble(c, text, x, bottomY, accent) {
+  function drawTrophyBadge(c, x, y, tNow) {
+    var bob = Math.sin((tNow || 0) / 260) * 2.2;
+    c.save();
+    c.translate(x, y + bob);
+    c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.arc(0, 1.5, 12, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#ffd84d'; c.beginPath(); c.arc(0, 0, 10.5, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#b8862c'; c.lineWidth = 1.5; c.stroke();
+    /* 미니 트로피 */
+    c.fillStyle = '#7a4f06';
+    c.beginPath(); c.moveTo(-4.5, -5); c.lineTo(4.5, -5); c.quadraticCurveTo(4, 1.5, 0, 2.2); c.quadraticCurveTo(-4, 1.5, -4.5, -5); c.closePath(); c.fill();
+    c.fillRect(-1, 2, 2, 3); c.fillRect(-3.5, 4.5, 7, 1.8);
+    c.restore();
+  }
+  function drawBubble(c, text, x, bottomY, accent, maxW, maxLines) {
     text = String(text || '');
     if (!text) return;
     c.font = fontPx(13, 400);
-    var maxW = 230;
-    var lines = wrapLines(c, text, maxW, 3);
+    var MW = maxW || 230;
+    var ML = maxLines || 3;
+    var lines = wrapLines(c, text, MW, ML);
     var tw = 0;
     for (var i = 0; i < lines.length; i++) tw = Math.max(tw, c.measureText(lines[i]).width);
-    var bw = Math.min(maxW + 22, tw + 22);
+    var bw = Math.min(MW + 22, tw + 22);
     var bh = lines.length * 17 + 14;
     var bx = x - bw / 2, by = bottomY - bh - 8;
     /* 그림자 */
@@ -1302,9 +2076,16 @@
     c.strokeStyle = accent ? pal.goldD : '#2a1a10'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(x - 7, by + bh); c.lineTo(x, by + bh + 8); c.lineTo(x + 7, by + bh); c.stroke();
     c.fillStyle = '#2a1a10'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = fontPx(13, 400);
     for (var k = 0; k < lines.length; k++) {
       c.fillText(lines[k], x, by + 7 + 8.5 + k * 17);
     }
+  }
+  function bounceOffset(at) {
+    if (!at) return 0;
+    var t = (Date.now() - at) / 360;
+    if (t < 0 || t > 1) return 0;
+    return Math.abs(Math.sin(t * Math.PI * 2)) * 6;
   }
   function visibleWorldRect(margin) {
     var hw = (vw / zoom) / 2 + (margin || 0), hh = (vh / zoom) / 2 + (margin || 0);
@@ -1332,7 +2113,7 @@
         var sw = p.sway > 0 ? Math.sin(p.walk) * SWAY_AMP * p.sway : 0;
         c.save();
         c.beginPath(); c.rect(seat.sx - 30, seat.sy - 82, 60, 56); c.clip();
-        c.translate(seat.sx, seat.sy - 6);
+        c.translate(seat.sx, seat.sy - 6 - bounceOffset(p.bounceAt) * 0.6);
         c.rotate(sw);
         c.imageSmoothingEnabled = false;
         drawSpriteFrame(c, spriteImgs[profile.avatar] || spriteImgs.nekonin001, 0, 0, 'up', 1, SPRITE_SCALE);
@@ -1347,7 +2128,7 @@
     var sway = p.moving ? Math.sin(p.walk) * SWAY_AMP * p.sway : 0;
     var col = p.moving ? ((Math.floor(p.walk * 1.1) % 2 === 0) ? 0 : 2) : 1;
     c.save();
-    c.translate(p.x, p.y - 2);
+    c.translate(p.x, p.y - 2 - bounceOffset(p.bounceAt));
     c.rotate(sway);
     c.imageSmoothingEnabled = false;
     var ok = drawSpriteFrame(c, spriteImgs[profile.avatar] || spriteImgs.nekonin001, 0, 0, p.dir, col, SPRITE_SCALE);
@@ -1363,7 +2144,7 @@
       var sw0 = pb.sway > 0 ? Math.sin(pb.walk) * SWAY_AMP * pb.sway : 0;
       c.save();
       c.beginPath(); c.rect(seat.sx - 30, seat.sy - 82, 60, 56); c.clip();
-      c.translate(seat.sx, seat.sy - 6); c.rotate(sw0);
+      c.translate(seat.sx, seat.sy - 6 - bounceOffset(pb.bounceAt) * 0.6); c.rotate(sw0);
       c.imageSmoothingEnabled = false;
       drawSpriteFrame(c, spriteImgs[pb.avatar] || spriteImgs.nekonin001, 0, 0, 'up', 1, SPRITE_SCALE);
       c.restore();
@@ -1375,7 +2156,7 @@
     var sway = pb.moving ? Math.sin(pb.walk) * SWAY_AMP * pb.sway : 0;
     var col = pb.moving ? ((Math.floor(pb.walk * 1.1) % 2 === 0) ? 0 : 2) : 1;
     c.save();
-    c.translate(pb.x, pb.y - 2);
+    c.translate(pb.x, pb.y - 2 - bounceOffset(pb.bounceAt));
     c.rotate(sway);
     c.imageSmoothingEnabled = false;
     var ok = drawSpriteFrame(c, spriteImgs[pb.avatar] || spriteImgs.nekonin001, 0, 0, pb.dir, col, SPRITE_SCALE);
@@ -1387,8 +2168,11 @@
   function drawEntitiesOverlays(c) {
     var vr = visibleWorldRect(20);
     overlayDrawn = 0; overlayCulled = 0;
+    var now = Date.now();
+    var tNow = lastFrameT || now;
     /* 나 */
     var p = player;
+    var myUidNow = myUid();
     if (inVisible(p.x, p.y, vr, 110)) {
       overlayDrawn++;
       var myName = profile.nickname || t('ticket.guest');
@@ -1401,10 +2185,12 @@
         nameY = p.y - 78;
         bubbleBottom = nameY - 14;
       }
-      drawNameTag(c, myName, p.x, nameY);
-      var now = Date.now();
+      var myMc = !onlineStatus.joined ? true : isMcUid(myUidNow);
+      drawNameTag(c, myName, p.x, nameY, myMc);
       if (p.bubble && now - p.bubbleAt < 6000) drawBubble(c, p.bubble, p.x, bubbleBottom, false);
-      if (p.speech && now < p.speechUntil) drawBubble(c, p.speech, p.x, bubbleBottom, true);
+      if (p.speech && now < p.speechUntil) drawBubble(c, p.speech, p.x, bubbleBottom, true, 280, 4);
+      var myKey = myUidNow || 'local';
+      if (trophies[myKey]) drawTrophyBadge(c, p.x, nameY - 26, tNow);
     } else overlayCulled++;
     /* 다른 접속자 */
     peers.forEach(function (pb) {
@@ -1415,12 +2201,62 @@
         var st = seatById(pb.seat);
         ny = st ? st.sy - 92 : pb.y - 86; bb = ny - 14;
       } else { ny = pb.y - 78; bb = ny - 14; }
-      drawNameTag(c, pb.nick || '손님', pb.x, ny);
-      if (pb.bubble && Date.now() - pb.bubbleAt < 6000) drawBubble(c, pb.bubble, pb.x, bb, false);
+      drawNameTag(c, pb.nick || '손님', pb.x, ny, isMcUid(pb.uid));
+      if (pb.bubble && now - (pb.bubbleRecvAt || pb.bubbleAt) < 6000) drawBubble(c, pb.bubble, pb.x, bb, false);
+      if (speechFx[pb.uid] && now < speechFx[pb.uid].until) drawBubble(c, speechFx[pb.uid].text, pb.x, bb, true, 280, 4);
+      if (trophies[pb.uid]) drawTrophyBadge(c, pb.x, ny - 26, tNow);
     });
     /* 연단 수상 소감 말풍선 */
-    if (podiumSpeech && Date.now() < podiumSpeech.until) {
-      drawBubble(c, podiumSpeech.text, 480, 268, true);
+    if (podiumSpeech && now < podiumSpeech.until) {
+      drawBubble(c, podiumSpeech.text, 480, 268, true, 300, 4);
+    }
+  }
+
+  function drawTomatoItem(c) {
+    c.fillStyle = '#e33b2e'; c.beginPath(); c.arc(0, 0, 9, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#ff7a6a'; c.beginPath(); c.arc(-3, -3, 3, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#3c9d4a'; c.fillRect(-4, -11, 8, 3); c.fillRect(-1, -13, 2, 5);
+  }
+  function drawBouquetItem(c) {
+    c.fillStyle = '#ffd1dc'; c.beginPath(); c.arc(-5, -4, 5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#ff7a93'; c.beginPath(); c.arc(4, -4, 5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff3da'; c.beginPath(); c.arc(0, -9, 5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#4caf50'; c.beginPath(); c.moveTo(-4, 0); c.lineTo(4, 0); c.lineTo(0, 12); c.closePath(); c.fill();
+  }
+  function drawProjectiles(c) {
+    var now = Date.now();
+    for (var i = 0; i < projectiles.length; i++) {
+      var pr = projectiles[i];
+      var t = clamp((now - pr.t0) / pr.dur, 0, 1);
+      var x = pr.x0 + (pr.x1 - pr.x0) * t;
+      var y = pr.y0 + (pr.y1 - pr.y0) * t - Math.sin(Math.PI * t) * (pr.arc || 170);
+      var rot = t * Math.PI * (pr.item === 'tomato' ? 6 : 2.4);
+      c.save(); c.translate(x, y); c.rotate(rot);
+      if (pr.item === 'tomato') drawTomatoItem(c); else drawBouquetItem(c);
+      c.restore();
+    }
+    for (var j = 0; j < bursts.length; j++) {
+      var b = bursts[j];
+      var bt = clamp((now - b.t0) / b.dur, 0, 1);
+      var a = 1 - bt;
+      c.save(); c.globalAlpha = a;
+      if (b.item === 'tomato') {
+        ellipse(c, b.x, b.y, 10 + bt * 22, 5 + bt * 9, 'rgba(214,40,30,0.85)');
+        ellipse(c, b.x, b.y, 4 + bt * 8, 2 + bt * 4, '#ff6a52');
+        for (var k = 0; k < 6; k++) {
+          var ang = k * Math.PI / 3 + 0.4;
+          var d = 10 + bt * 34;
+          ellipse(c, b.x + Math.cos(ang) * d, b.y + Math.sin(ang) * d * 0.6 + bt * bt * 26, 3.4 * a + 1, 2.4 * a + 1, '#e33b2e');
+        }
+      } else {
+        for (var m = 0; m < 9; m++) {
+          var ang2 = m * (Math.PI * 2 / 9) + (b.seed || 0) * 0.07;
+          var d2 = 8 + bt * 40;
+          ellipse(c, b.x + Math.cos(ang2) * d2, b.y + Math.sin(ang2) * d2 * 0.75 + bt * bt * 24, 4.5 * a + 1.5, 2.6 * a + 1, m % 3 === 0 ? '#ffd1dc' : (m % 3 === 1 ? '#ff7a93' : '#fff3da'));
+        }
+        ellipse(c, b.x, b.y, 6 * a + 1, 4 * a + 1, '#4caf50');
+      }
+      c.restore();
     }
   }
 
@@ -1492,6 +2328,8 @@
     for (var i = 0; i < list.length; i++) list[i].draw();
     /* 컨페티 (월드 좌표) */
     drawConfetti(c);
+    /* 꽃·토마토 포물선 비행과 터짐 (v2.0) */
+    drawProjectiles(c);
     /* 스포트라이트 빔 (캐릭터 위로 은은하게) */
     drawSpotlights(c, tNow);
     /* 이름표 · 말풍선 (시야 컬링) */
@@ -1502,6 +2340,38 @@
     vg.addColorStop(0, 'rgba(0,0,0,0)');
     vg.addColorStop(1, 'rgba(0,0,0,0.34)');
     c.fillStyle = vg; c.fillRect(0, 0, vw, vh);
+  }
+
+  /* ────────────────────────────── 📺 무대 보기 캔버스 (v2.0) ────────────────────────────── */
+  var STAGE_VIEW_RECT = { x: 140, y: 0, w: 680, h: 470 };
+  function drawStageView(tNow) {
+    var cv = dom.stageCanvas, wrap = dom.stageWrap;
+    if (!cv || !wrap) return;
+    var cw = wrap.clientWidth || 360;
+    var ch = Math.round(cw * STAGE_VIEW_RECT.h / STAGE_VIEW_RECT.w);
+    var d2 = Math.min(window.devicePixelRatio || 1, 2);
+    if (stageViewSize.w !== cw || stageViewSize.dpr !== d2) {
+      cv.width = Math.round(cw * d2); cv.height = Math.round(ch * d2);
+      cv.style.height = ch + 'px';
+      stageViewSize = { w: cw, h: ch, dpr: d2 };
+    }
+    if (Math.abs((cv.clientHeight || ch) - ch) > 1) { cv.style.height = ch + 'px'; stageViewSize.h = ch; }
+    var c = cv.getContext('2d', { willReadFrequently: true });
+    if (!c) return;
+    var sc = (cv.width / STAGE_VIEW_RECT.w);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = pal.bg; c.fillRect(0, 0, cv.width, cv.height);
+    c.setTransform(sc, 0, 0, sc, -STAGE_VIEW_RECT.x * sc, -STAGE_VIEW_RECT.y * sc);
+    c.imageSmoothingEnabled = false;
+    if (groundCanvas) {
+      c.drawImage(groundCanvas, STAGE_VIEW_RECT.x, STAGE_VIEW_RECT.y, STAGE_VIEW_RECT.w, STAGE_VIEW_RECT.h,
+        STAGE_VIEW_RECT.x, STAGE_VIEW_RECT.y, STAGE_VIEW_RECT.w, STAGE_VIEW_RECT.h);
+    }
+    drawStageDynamic(c, tNow);
+    drawPodium(c, tNow);
+    drawConfetti(c);
+    drawSpotlights(c, tNow);
+    drawProjectiles(c);
   }
 
   /* ────────────────────────────── 로비 렌더 ────────────────────────────── */
@@ -1721,10 +2591,17 @@
   function updateMap(dt, tNow) {
     var p = player;
     var ix = 0, iy = 0;
-    if (keys.left) ix -= 1;
-    if (keys.right) ix += 1;
-    if (keys.up) iy -= 1;
-    if (keys.down) iy += 1;
+    if (!stageViewOpen) {
+      if (keys.left) ix -= 1;
+      if (keys.right) ix += 1;
+      if (keys.up) iy -= 1;
+      if (keys.down) iy += 1;
+      /* 모바일 가상 조이스틱 (아날로그 · 8방향 자유 이동) */
+      if (joystick.active && (joystick.vecX || joystick.vecY)) {
+        var jl = Math.sqrt(joystick.vecX * joystick.vecX + joystick.vecY * joystick.vecY);
+        if (jl >= 0.18) { ix += joystick.vecX; iy += joystick.vecY; }
+      }
+    }
     if (ix || iy) {
       if (p.seat) standUp(true);
       walkTarget = null; pendingHotspot = null;
@@ -1870,6 +2747,8 @@
     } else if (nextKey && dom.ctxBtn.textContent !== nextLabel) {
       dom.ctxBtn.textContent = nextLabel;
     }
+    /* v2.0 — 좌석에 앉아 있으면 [📺 무대 보기] 버튼 노출 (모든 좌석) */
+    if (dom.stageViewBtn) dom.stageViewBtn.classList.toggle('hidden', !(currentScreen === 'map' && !modalOpen && !!player.seat));
   }
   function performCtxAction(act) {
     if (!act) return;
@@ -1981,11 +2860,16 @@
     tip(dom.lobbyThemeBtn, 'hud.theme'); tip(dom.lobbyLangBtn, 'hud.lang');
     tip(dom.themeBtn, 'hud.theme'); tip(dom.langBtn, 'hud.lang');
     tip(dom.onlineBtn, 'hud.online'); tip(dom.ticketBtn, 'hud.ticket'); tip(dom.adminBtn, 'hud.admin');
+    tip(dom.giveBtn, 'hud.give');
+    tip(dom.chatToggleBtn, 'chat.toggle'); tip(dom.quickToggleBtn, 'chat.quickToggle');
+    tip(dom.stageViewBtn, 'stageView.title'); tip(dom.joyToggle, 'joy.toggle');
     updateAllMetaUI();
     updateDrinkDock();
     ctxPillKey = '__force__';
     updateCtxPill();
     renderPops();
+    renderChatPanel();
+    syncDockHeight();
   }
   function renderPops() {
     if (dom.themePopList) {
@@ -2015,6 +2899,87 @@
     if (pop.classList.contains('hidden')) showPop(pop); else hidePops();
   }
 
+  /* ────────────────────────────── v2.0 UI 도우미: 조이스틱 · 도크 높이 · 반응 바 ────────────────────────────── */
+  function mobileLike() {
+    try { if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true; } catch (e) {}
+    return (window.innerWidth || 390) <= 900;
+  }
+  function applyJoystickVisibility() {
+    if (!dom.joyWrap) return;
+    var show = mobileLike() || joystick.force;
+    dom.joyWrap.classList.toggle('hidden', !show);
+    var stored = lsGet(JOY_LS, null);
+    if (stored === 'off') joystick.on = false;
+    else if (stored === 'on') joystick.on = true;
+    dom.joyWrap.classList.toggle('joy-on', show && joystick.on);
+    document.body.classList.toggle('has-joy', !!(show && joystick.on));
+    if (dom.joyToggle) {
+      dom.joyToggle.setAttribute('aria-pressed', joystick.on ? 'true' : 'false');
+      dom.joyToggle.classList.toggle('off', !joystick.on);
+    }
+    if (!show) endJoystick();
+  }
+  function endJoystick() {
+    joystick.active = false; joystick.pid = null; joystick.vecX = 0; joystick.vecY = 0;
+    if (dom.joyBase) dom.joyBase.classList.remove('active');
+    if (dom.joyKnob) dom.joyKnob.style.transform = 'translate(0px,0px)';
+  }
+  function bindJoystick() {
+    var base = dom.joyBase, knob = dom.joyKnob;
+    if (!base || !knob) return;
+    var R = 38;
+    function setFromEvent(e) {
+      var rect = base.getBoundingClientRect();
+      var cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+      var dx = e.clientX - cx, dy = e.clientY - cy;
+      var len = Math.sqrt(dx * dx + dy * dy);
+      if (len > R) { dx = dx / len * R; dy = dy / len * R; len = R; }
+      knob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+      joystick.vecX = dx / R; joystick.vecY = dy / R;
+    }
+    base.addEventListener('pointerdown', function (e) {
+      if (!dom.joyWrap.classList.contains('joy-on')) return;
+      e.preventDefault(); e.stopPropagation();
+      joystick.active = true; joystick.pid = e.pointerId;
+      try { base.setPointerCapture(e.pointerId); } catch (err) {}
+      base.classList.add('active');
+      setFromEvent(e);
+    });
+    base.addEventListener('pointermove', function (e) {
+      if (!joystick.active || e.pointerId !== joystick.pid) return;
+      e.preventDefault();
+      setFromEvent(e);
+    });
+    function end(e) {
+      if (e && joystick.pid != null && e.pointerId !== joystick.pid) return;
+      endJoystick();
+    }
+    base.addEventListener('pointerup', end);
+    base.addEventListener('pointercancel', end);
+    base.addEventListener('lostpointercapture', function () { if (joystick.active) endJoystick(); });
+    if (dom.joyToggle) dom.joyToggle.addEventListener('click', function (e) {
+      e.stopPropagation();
+      joystick.on = !joystick.on;
+      lsSet(JOY_LS, joystick.on ? 'on' : 'off');
+      if (!joystick.on) endJoystick();
+      applyJoystickVisibility();
+      showToast(joystick.on ? t('joy.on') : t('joy.off'), 1800);
+    });
+  }
+  function syncDockHeight() {
+    if (!dom.hudBottom) return;
+    var h = dom.hudBottom.getBoundingClientRect().height || 0;
+    if (document.body.classList.contains('stage-view-open')) h = 0;
+    document.documentElement.style.setProperty('--dock-h', Math.round(h) + 'px');
+  }
+  function buildReactionButtons() {
+    var html = REACTIONS.map(function (r, i) {
+      return '<button type="button" class="react-btn" data-react-idx="' + i + '" title="' + esc(r.emoji + ' ' + r.text) + '" aria-label="' + esc(r.emoji + ' ' + r.text) + '"><span class="rb-emoji" aria-hidden="true">' + r.emoji + '</span><span class="rb-text">' + esc(r.text) + '</span></button>';
+    }).join('');
+    if (dom.reactionBar) dom.reactionBar.innerHTML = html;
+    if (dom.svReactionBar) dom.svReactionBar.innerHTML = html;
+  }
+
   /* ────────────────────────────── 화면 전환 ────────────────────────────── */
   function updateAllMetaUI() {
     if (!meta) return;
@@ -2023,6 +2988,8 @@
     if (dom.hudTitle) dom.hudTitle.textContent = meta.title;
     if (dom.hudNow) dom.hudNow.textContent = '🏆 ' + currentScreenLine();
     document.title = (meta.title || '온라인 시상식') + ' · 온라인 시상식 무대';
+    updateMcUi();
+    if (stageViewOpen) refreshStageView();
   }
   function enterMap() {
     currentScreen = 'map';
@@ -2032,6 +2999,8 @@
     resizeMapCanvas();
     computeCamera();
     updateAllMetaUI();
+    syncDockHeight();
+    applyJoystickVisibility();
     if (window.AwardsOnline && window.AwardsOnline.refreshMe) window.AwardsOnline.refreshMe();
     ctxPillKey = '__force__';
     updateCtxPill();
@@ -2046,7 +3015,7 @@
   /* ══════════════════════════════════════════════════════════════════════
      모달 시스템
      ══════════════════════════════════════════════════════════════════════ */
-  var MODAL_WIDTH = { avatar: 'wide', ticket: '', drink: '', gift: 'narrow', photo: 'wide', guestbook: '', admin: 'xwide', online: '' };
+  var MODAL_WIDTH = { avatar: 'wide', ticket: '', drink: '', gift: 'narrow', photo: 'wide', guestbook: '', admin: 'xwide', online: '', speech: '', giveAward: '' };
 
   function openModal(kind) {
     hidePops();
@@ -2069,6 +3038,8 @@
     else if (k === 'guestbook') renderGuestbookModal();
     else if (k === 'admin') renderAdminModal();
     else if (k === 'online') renderOnlineModal();
+    else if (k === 'speech') renderSpeechModal();
+    else if (k === 'giveAward') renderGiveAwardModal();
   }
   function closeModal() {
     var k = modalState.open;
@@ -2077,9 +3048,11 @@
     dom.modalRoot.setAttribute('aria-hidden', 'true');
     dom.modalPanel.innerHTML = '';
     dom.modalPanel.className = 'modal-panel';
-    if (k === 'admin') { modalState.editingAwardId = null; modalState.deleteConfirmId = null; modalState.resetConfirm = false; modalState.adminGiftDraft = null; }
+    if (k === 'admin') { modalState.editingAwardId = null; modalState.deleteConfirmId = null; modalState.resetConfirm = false; modalState.adminGiftDraft = null; modalState.adminScreenDraft = null; }
     if (k === 'guestbook') modalState.gbSig = '';
     if (k === 'avatar') modalState.avatar = null;
+    if (k === 'speech') modalState.speechDraft = '';
+    if (k === 'giveAward') modalState.giveDraft = null;
     ctxPillKey = '__force__';
     updateCtxPill();
   }
@@ -2741,6 +3714,7 @@
     var tabs = [
       { id: 'event', key: 'admin.tab.event' },
       { id: 'awards', key: 'admin.tab.awards' },
+      { id: 'screen', key: 'admin.tab.screen' },
       { id: 'gift', key: 'admin.tab.gift' },
       { id: 'data', key: 'admin.tab.data' }
     ];
@@ -2757,6 +3731,7 @@
         modalState.adminTab = b.getAttribute('data-admin-tab');
         modalState.editingAwardId = null; modalState.deleteConfirmId = null; modalState.resetConfirm = false;
         if (modalState.adminTab !== 'gift') modalState.adminGiftDraft = null;
+        if (modalState.adminTab !== 'screen') modalState.adminScreenDraft = null;
         dom.modalPanel.querySelectorAll('[data-admin-tab]').forEach(function (x) {
           var on = x.getAttribute('data-admin-tab') === modalState.adminTab;
           x.classList.toggle('active', on); x.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -2772,6 +3747,7 @@
     var tab = modalState.adminTab;
     if (tab === 'event') renderAdminEvent(body);
     else if (tab === 'awards') renderAdminAwards(body);
+    else if (tab === 'screen') renderAdminScreen(body);
     else if (tab === 'gift') renderAdminGift(body);
     else renderAdminData(body);
   }
@@ -2910,6 +3886,176 @@
     commitMeta({ silentAdmin: true });
     showToast(t('admin.awards.deleted'));
     renderAdminBody();
+  }
+  /* v2.0 — ⚙️ 관리 → 무대 스크린 탭 (YouTube · Google Slides · 이미지 슬라이드 · Discord) */
+  function renderAdminScreen(body) {
+    if (!modalState.adminScreenDraft) {
+      var cur = meta.screen || normScreen(null);
+      modalState.adminScreenDraft = {
+        kind: cur.kind || 'title',
+        youtubeUrl: cur.youtubeUrl || '',
+        youtubeId: cur.youtubeId || '',
+        gsheetUrl: cur.gsheetUrl || '',
+        discordUrl: cur.discordUrl || '',
+        slides: (cur.slides || []).slice(0, SLIDE_MAX),
+        slideIndex: cur.slideIndex || 0
+      };
+    }
+    var d = modalState.adminScreenDraft;
+    var kinds = [
+      { id: 'title', key: 'admin.screen.kind.title' },
+      { id: 'youtube', key: 'admin.screen.kind.youtube' },
+      { id: 'gsheet', key: 'admin.screen.kind.gsheet' },
+      { id: 'slides', key: 'admin.screen.kind.slides' },
+      { id: 'discord', key: 'admin.screen.kind.discord' }
+    ];
+    var html = '<p class="admin-note">' + esc(t('admin.screen.intro')) + '</p>';
+    html += '<div class="chip-row screen-kinds" role="tablist" aria-label="' + esc(t('admin.tab.screen')) + '">';
+    kinds.forEach(function (k) {
+      html += '<button type="button" class="chip' + (d.kind === k.id ? ' active' : '') + '" data-screen-kind="' + k.id + '" role="tab" aria-selected="' + (d.kind === k.id) + '">' + esc(t(k.key)) + '</button>';
+    });
+    html += '</div>';
+    html += '<div id="scBody"></div>';
+    html += '<button type="button" class="btn primary" id="scSave" style="margin-top:10px">' + esc(t('admin.screen.save')) + '</button>';
+    body.innerHTML = html;
+    body.querySelectorAll('[data-screen-kind]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        d.kind = b.getAttribute('data-screen-kind');
+        renderAdminBody();
+      });
+    });
+    var scBody = $('scBody');
+    if (d.kind === 'title') {
+      scBody.innerHTML = '<p class="admin-note">' + esc(t('admin.screen.titleNote')) + '</p>';
+    } else if (d.kind === 'youtube') {
+      var yid = parseYouTubeId(d.youtubeUrl);
+      scBody.innerHTML =
+        '<div class="field"><label for="scYtUrl">' + esc(t('admin.screen.ytLabel')) + '</label><input id="scYtUrl" class="input" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="' + esc(t('admin.screen.ytPh')) + '" value="' + esc(d.youtubeUrl) + '"></div>' +
+        '<p class="admin-note" id="scYtHint">' + esc(yid ? t('admin.screen.ytOk', { id: yid }) : t('admin.screen.ytHint')) + '</p>' +
+        '<p class="admin-note">' + esc(t('admin.screen.ytNote')) + '</p>';
+      var ytInp = $('scYtUrl');
+      ytInp.addEventListener('input', function () {
+        d.youtubeUrl = ytInp.value; d.youtubeId = parseYouTubeId(ytInp.value);
+        var h = $('scYtHint');
+        if (h) h.textContent = d.youtubeId ? t('admin.screen.ytOk', { id: d.youtubeId }) : t('admin.screen.ytHint');
+      });
+    } else if (d.kind === 'gsheet') {
+      var gsNorm = parseGSheetEmbed(d.gsheetUrl);
+      scBody.innerHTML =
+        '<div class="field"><label for="scGsUrl">' + esc(t('admin.screen.gsLabel')) + '</label><input id="scGsUrl" class="input" type="text" maxlength="400" autocomplete="off" spellcheck="false" placeholder="' + esc(t('admin.screen.gsPh')) + '" value="' + esc(d.gsheetUrl) + '"></div>' +
+        '<p class="admin-note" id="scGsHint">' + esc(gsNorm ? gsNorm : t('admin.screen.gsNote')) + '</p>';
+      var gsInp = $('scGsUrl');
+      gsInp.addEventListener('input', function () {
+        d.gsheetUrl = gsInp.value;
+        var n = parseGSheetEmbed(gsInp.value);
+        var h = $('scGsHint'); if (h) h.textContent = n ? n : t('admin.screen.gsNote');
+      });
+    } else if (d.kind === 'slides') {
+      scBody.innerHTML =
+        '<div class="field"><label>' + esc(t('admin.screen.slLabel')) + '</label>' +
+        '<div class="form-actions"><label class="btn sm" for="scSlideFiles">' + esc(t('admin.screen.slUpload')) + '</label><input id="scSlideFiles" class="visually-hidden" type="file" accept="image/*" multiple></div>' +
+        '<div class="slide-thumbs" id="scSlideThumbs"></div>' +
+        '<p class="admin-note">' + esc(t('admin.screen.slNote')) + '</p></div>';
+      renderSlideThumbs();
+      $('scSlideFiles').addEventListener('change', function (e) {
+        var files = Array.prototype.slice.call((e.target.files || []));
+        e.target.value = '';
+        if (!files.length) return;
+        var idx = 0;
+        function nextFile() {
+          if (idx >= files.length) { renderSlideThumbs(); return; }
+          if (d.slides.length >= SLIDE_MAX) { showToast(t('admin.screen.slLimit')); return; }
+          var file = files[idx++];
+          if (!/^image\//.test(file.type || '')) { nextFile(); return; }
+          compressSlideFile(file).then(function (res) {
+            if (!res) { showToast(t('admin.screen.slTooBig')); }
+            else if (d.slides.length < SLIDE_MAX) { d.slides.push(res); }
+            renderSlideThumbs();
+            nextFile();
+          });
+        }
+        nextFile();
+      });
+    } else if (d.kind === 'discord') {
+      var dBad = d.discordUrl && !parseDiscordUrl(d.discordUrl);
+      scBody.innerHTML =
+        '<div class="field"><label for="scDiscUrl">' + esc(t('admin.screen.dcLabel')) + '</label><input id="scDiscUrl" class="input" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="' + esc(t('admin.screen.dcPh')) + '" value="' + esc(d.discordUrl) + '"></div>' +
+        '<p class="admin-note" id="scDiscHint"' + (dBad ? ' style="color:#ffc0c8"' : '') + '>' + esc(dBad ? t('admin.screen.dcBad') : t('admin.screen.dcNote')) + '</p>' +
+        (parseDiscordUrl(d.discordUrl) ? '<a class="btn sm" href="' + esc(parseDiscordUrl(d.discordUrl)) + '" target="_blank" rel="noopener noreferrer">🎧 ' + esc(t('stageView.discordOpen')) + '</a>' : '');
+      var dcInp = $('scDiscUrl');
+      dcInp.addEventListener('input', function () {
+        d.discordUrl = dcInp.value;
+        var ok = !!parseDiscordUrl(dcInp.value);
+        var h = $('scDiscHint');
+        if (h) { h.textContent = ok ? t('admin.screen.dcNote') : (dcInp.value ? t('admin.screen.dcBad') : t('admin.screen.dcNote')); h.style.color = (!ok && dcInp.value) ? '#ffc0c8' : ''; }
+      });
+    }
+    function renderSlideThumbs() {
+      var box = $('scSlideThumbs');
+      if (!box) return;
+      if (!d.slides.length) { box.innerHTML = '<div class="gift-img-none">' + esc(t('admin.screen.slEmpty')) + '</div>'; return; }
+      box.innerHTML = '';
+      d.slides.forEach(function (src, i) {
+        var cell = document.createElement('div');
+        cell.className = 'slide-thumb';
+        cell.setAttribute('data-slide-thumb', String(i));
+        var im = document.createElement('img'); im.src = src; im.alt = t('stageView.slideAlt', { n: i + 1 });
+        var num = document.createElement('span'); num.className = 'slide-thumb-num'; num.textContent = String(i + 1);
+        var rm = document.createElement('button'); rm.type = 'button'; rm.className = 'slide-thumb-x'; rm.setAttribute('data-slide-remove', String(i)); rm.setAttribute('aria-label', t('admin.screen.slRemove')); rm.textContent = '✕';
+        cell.appendChild(im); cell.appendChild(num); cell.appendChild(rm);
+        box.appendChild(cell);
+      });
+      box.querySelectorAll('[data-slide-remove]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var i = Number(b.getAttribute('data-slide-remove'));
+          if (i >= 0 && i < d.slides.length) { d.slides.splice(i, 1); renderSlideThumbs(); }
+        });
+      });
+    }
+    $('scSave').addEventListener('click', function () {
+      var kind = d.kind;
+      var sc = { kind: kind, youtubeUrl: '', youtubeId: '', gsheetUrl: '', discordUrl: '', slides: [], slideIndex: 0 };
+      if (kind === 'youtube') {
+        var yid = parseYouTubeId(d.youtubeUrl);
+        if (!yid) { showToast(t('admin.screen.ytBad')); try { $('scYtUrl').focus(); } catch (e) {} return; }
+        sc.youtubeUrl = String(d.youtubeUrl || '').trim().slice(0, 300);
+        sc.youtubeId = yid;
+      } else if (kind === 'gsheet') {
+        var gs = parseGSheetEmbed(d.gsheetUrl);
+        if (!gs) { showToast(t('admin.screen.gsBad')); try { $('scGsUrl').focus(); } catch (e) {} return; }
+        sc.gsheetUrl = gs;
+      } else if (kind === 'slides') {
+        if (!d.slides.length) { showToast(t('admin.screen.slidesNeed')); return; }
+        sc.slides = d.slides.slice(0, SLIDE_MAX);
+        sc.slideIndex = clamp(Number(d.slideIndex) || 0, 0, sc.slides.length - 1);
+      } else if (kind === 'discord') {
+        var du = parseDiscordUrl(d.discordUrl);
+        if (!du) { showToast(t('admin.screen.dcBad')); try { $('scDiscUrl').focus(); } catch (e) {} return; }
+        sc.discordUrl = du;
+      }
+      meta.screen = sc;
+      commitMeta({ silentAdmin: true });
+      modalState.adminScreenDraft = null;
+      showToast(t('admin.screen.saved'));
+      refreshStageView();
+      renderAdminBody();
+    });
+  }
+  function compressSlideFile(file) {
+    function tryOne(maxDim, q) {
+      return compressImageFile(file, maxDim, q).then(function (u) {
+        if (!u) return null;
+        if (u.length <= 950000) return u;
+        return null;
+      });
+    }
+    return tryOne(1280, 0.84).then(function (u) {
+      if (u) return u;
+      return tryOne(1024, 0.78);
+    }).then(function (u) {
+      if (u) return u;
+      return tryOne(820, 0.7);
+    });
   }
   function renderAdminGift(body) {
     if (!modalState.adminGiftDraft) {
@@ -3112,6 +4258,7 @@
     html += '<p class="admin-note hidden" id="onlineGuestNote">' + esc(t('online.guestNote')) + '</p>';
     html += '<p class="online-section-title" id="onlineMembersTitle"></p>';
     html += '<ul class="online-member-list" id="onlineMembers"></ul>';
+    html += '<p class="admin-note hidden" id="onlineMcNote">' + esc(t('mc.note')) + '</p>';
     html += '<div class="form-actions" style="margin-top:12px"><button type="button" class="btn sm danger" id="onlineLeaveBtn">' + esc(t('online.leave')) + '</button></div>';
     html += '</div></div>';
     dom.modalPanel.innerHTML = html;
@@ -3144,6 +4291,14 @@
     });
     var leave = $('onlineLeaveBtn');
     if (leave) leave.addEventListener('click', function () { window.AwardsOnline.leaveRoom(false); });
+    var membersEl = $('onlineMembers');
+    if (membersEl) {
+      membersEl.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-mc-toggle]');
+        if (b) toggleMc(b.getAttribute('data-mc-toggle'));
+      });
+    }
+    onlineModalSig = '';
     updateOnlineModalLive();
   }
   function onlineStatusLabel(st) {
@@ -3184,27 +4339,48 @@
       if (mt) mt.textContent = t('online.members', { n: (st.peers ? st.peers.length : 0) + 1, max: st.max || 10 });
       var ul = $('onlineMembers');
       if (ul) {
-        ul.innerHTML = '';
-        var selfLi = document.createElement('li');
-        selfLi.className = 'online-member';
-        var d0 = document.createElement('span'); d0.className = 'dot';
-        var n0 = document.createElement('span'); n0.className = 'nm'; n0.textContent = profile.nickname || t('ticket.guest');
-        var t0 = document.createElement('span'); t0.className = 'online-tag me'; t0.textContent = t('online.you');
-        selfLi.appendChild(d0); selfLi.appendChild(n0); selfLi.appendChild(t0);
-        if (st.owner === st.uid && st.uid) { var th = document.createElement('span'); th.className = 'online-tag'; th.textContent = t('online.host'); selfLi.appendChild(th); }
-        ul.appendChild(selfLi);
-        (st.peers || []).forEach(function (p) {
-          var li = document.createElement('li'); li.className = 'online-member';
-          var d = document.createElement('span'); d.className = 'dot';
-          var nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = p.nick || '손님';
-          li.appendChild(d); li.appendChild(nm);
-          if (st.owner && p.uid === st.owner) { var tg = document.createElement('span'); tg.className = 'online-tag'; tg.textContent = t('online.host'); li.appendChild(tg); }
-          ul.appendChild(li);
-        });
-        if (!(st.peers && st.peers.length)) {
-          var empty = document.createElement('li'); empty.className = 'online-empty'; empty.textContent = t('online.emptyPeers');
-          ul.appendChild(empty);
+        var mcUids = (meta && meta.mcUids) ? meta.mcUids.slice() : [];
+        var isHostNow = !!(st.isOwner && st.uid && st.owner === st.uid);
+        var msig = JSON.stringify([st.uid, st.owner, isHostNow, st.isOwner, profile.nickname || '', (st.peers || []).map(function (p) { return [p.uid, p.nick]; }), mcUids]);
+        if (ul.getAttribute('data-sig') !== msig) {
+          ul.setAttribute('data-sig', msig);
+          ul.innerHTML = '';
+          var selfLi = document.createElement('li');
+          selfLi.className = 'online-member';
+          var d0 = document.createElement('span'); d0.className = 'dot';
+          var n0 = document.createElement('span'); n0.className = 'nm'; n0.textContent = profile.nickname || t('ticket.guest');
+          var t0 = document.createElement('span'); t0.className = 'online-tag me'; t0.textContent = t('online.you');
+          selfLi.appendChild(d0); selfLi.appendChild(n0); selfLi.appendChild(t0);
+          if (st.owner === st.uid && st.uid) {
+            var th = document.createElement('span'); th.className = 'online-tag'; th.textContent = t('online.host'); selfLi.appendChild(th);
+            var tm = document.createElement('span'); tm.className = 'online-tag mc'; tm.textContent = '🎤 MC'; selfLi.appendChild(tm);
+          } else if (mcUids.indexOf(st.uid) >= 0) {
+            var tm2 = document.createElement('span'); tm2.className = 'online-tag mc'; tm2.textContent = '🎤 MC'; selfLi.appendChild(tm2);
+          }
+          ul.appendChild(selfLi);
+          (st.peers || []).forEach(function (p) {
+            var li = document.createElement('li'); li.className = 'online-member';
+            var dd = document.createElement('span'); dd.className = 'dot';
+            var nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = p.nick || '손님';
+            li.appendChild(dd); li.appendChild(nm);
+            if (st.owner && p.uid === st.owner) { var tg = document.createElement('span'); tg.className = 'online-tag'; tg.textContent = t('online.host'); li.appendChild(tg); }
+            if (mcUids.indexOf(p.uid) >= 0) { var tgm = document.createElement('span'); tgm.className = 'online-tag mc'; tgm.textContent = '🎤 MC'; li.appendChild(tgm); }
+            if (isHostNow && p.uid !== st.owner) {
+              var btn = document.createElement('button');
+              btn.type = 'button'; btn.className = 'btn sm online-mc-btn';
+              btn.setAttribute('data-mc-toggle', p.uid);
+              btn.textContent = mcUids.indexOf(p.uid) >= 0 ? t('mc.revoke') : t('mc.grant');
+              li.appendChild(btn);
+            }
+            ul.appendChild(li);
+          });
+          if (!(st.peers && st.peers.length)) {
+            var empty = document.createElement('li'); empty.className = 'online-empty'; empty.textContent = t('online.emptyPeers');
+            ul.appendChild(empty);
+          }
         }
+        var mcNote = $('onlineMcNote');
+        if (mcNote) mcNote.classList.toggle('hidden', !isHostNow);
       }
     }
   }
@@ -3245,6 +4421,10 @@
         old.tx = Number(p.x) || old.tx; old.ty = Number(p.y) || old.ty;
         old.nick = p.nick; old.avatar = SPRITE_MAP[p.avatar] ? p.avatar : 'nekonin001';
         old.payloadDir = p.dir; old.seat = p.seat || ''; old.drink = p.drink || null;
+        /* 말풍선은 로컬 수신 시각 기준으로 6초 표시 (기기 시계 오차 무관) */
+        if (old.bubble !== (p.bubble || '') || old.bubbleAt !== (p.bubbleAt || 0)) {
+          old.bubbleRecvAt = Date.now();
+        }
         old.bubble = p.bubble || ''; old.bubbleAt = p.bubbleAt || 0; old.ts = p.ts;
         if (old.seat) { var st = seatById(old.seat); if (st) { old.x = st.sx; old.y = st.sy; } }
         next.push(old);
@@ -3255,7 +4435,8 @@
           tx: Number(p.x) || SPAWN.x, ty: Number(p.y) || SPAWN.y,
           dir: p.dir || 'down', payloadDir: p.dir || 'down',
           seat: p.seat || '', drink: p.drink || null,
-          bubble: p.bubble || '', bubbleAt: p.bubbleAt || 0, ts: p.ts,
+          bubble: p.bubble || '', bubbleAt: p.bubbleAt || 0, bubbleRecvAt: p.bubble ? Date.now() : 0,
+          bounceAt: 0, ts: p.ts,
           moving: false, walk: 0, sway: 0
         });
       }
@@ -3306,11 +4487,27 @@
       }
     } catch (e) {}
   }
+  /* v2.0 — 원격 이펙트: 부문 발표(award) · 감정표현(reaction) · 던지기(throw) · 상 건네기(give) */
   function applyRemoteFx(fx) {
-    if (!fx || fx.kind !== 'award') return;
-    if (fx.id && fx.id === lastLocalFxId) return;
-    var idx = clamp(Number(fx.awardIndex) || 0, 0, Math.max(0, meta.awards.length - 1));
-    playAwardFx(idx, true);
+    if (!fx || !fx.id) return;
+    if (appliedFxIds[fx.id]) return;
+    appliedFxIds[fx.id] = true;
+    var kind = fx.kind || 'award';
+    if (kind === 'award') {
+      var idx = clamp(Number(fx.awardIndex) || 0, 0, Math.max(0, meta.awards.length - 1));
+      playAwardFx(idx, true);
+    } else if (kind === 'reaction') {
+      applyReactionFx(fx);
+    } else if (kind === 'throw') {
+      addProjectile({
+        id: fx.id + '-p', item: fx.item === 'tomato' ? 'tomato' : 'flower',
+        x0: Number(fx.x0) || 480, y0: Number(fx.y0) || 1100,
+        x1: Number(fx.x1) || 480, y1: Number(fx.y1) || 330,
+        t0: Date.now(), dur: 760, arc: 170
+      });
+    } else if (kind === 'give') {
+      playGiveFx(fx, true);
+    }
   }
   function onOnlineStatus(st) {
     onlineStatus = st;
@@ -3324,6 +4521,8 @@
     var guest = !!(st.joined && !st.isOwner);
     if (dom.adminBtn) dom.adminBtn.classList.toggle('hidden', guest);
     if (guest && modalState.open === 'admin') closeModal();
+    updateMcUi();
+    if (stageViewOpen) updateStageNav();
     if (modalState.open === 'online') updateOnlineModalLive();
   }
   function initOnline() {
@@ -3345,6 +4544,8 @@
       getGuestbook: function () { return guestbook; },
       applyMeta: applyRemoteMeta,
       applyGuestbook: applyRemoteGuestbook,
+      applyChat: applyRemoteChat,
+      applySlide: applyRemoteSlide,
       applyFx: applyRemoteFx,
       onPeers: onPeersUpdate,
       onStatus: onOnlineStatus
@@ -3376,8 +4577,42 @@
     dom.onlineBadge = $('onlineBadge');
     dom.ticketBtn = $('ticketBtn');
     dom.adminBtn = $('adminBtn');
+    dom.giveBtn = $('giveBtn');
     dom.ctxWrap = $('ctxWrap');
     dom.ctxBtn = $('ctxBtn');
+    dom.stageViewBtn = $('stageViewBtn');
+    dom.joyWrap = $('joyWrap');
+    dom.joyBase = $('joyBase');
+    dom.joyKnob = $('joyKnob');
+    dom.joyToggle = $('joyToggle');
+    dom.hudBottom = $('hudBottom');
+    dom.quickBar = $('quickBar');
+    dom.reactionBar = $('reactionBar');
+    dom.quickToggleBtn = $('quickToggleBtn');
+    dom.throwFlowerBtn = $('throwFlowerBtn');
+    dom.throwTomatoBtn = $('throwTomatoBtn');
+    dom.chatToggleBtn = $('chatToggleBtn');
+    dom.chatUnread = $('chatUnread');
+    dom.chatPanel = $('chatPanel');
+    dom.chatPanelClose = $('chatPanelClose');
+    dom.chatList = $('chatList');
+    dom.chatCount = $('chatCount');
+    dom.stageView = $('stageView');
+    dom.stageViewClose = $('stageViewClose');
+    dom.stageWrap = $('svStageWrap');
+    dom.stageCanvas = $('stageCanvas');
+    dom.svMedia = $('svMedia');
+    dom.svScroll = $('svScroll');
+    dom.svAwardName = $('svAwardName');
+    dom.svAwardWinner = $('svAwardWinner');
+    dom.svAwardComment = $('svAwardComment');
+    dom.svSlides = $('svSlides');
+    dom.svSlideNum = $('svSlideNum');
+    dom.svSlideNote = $('svSlideNote');
+    dom.svPrev = $('svPrev');
+    dom.svNext = $('svNext');
+    dom.svGiveBtn = $('svGiveBtn');
+    dom.svReactionBar = $('svReactionBar');
     dom.drinkDock = $('drinkDock');
     dom.drinkDockName = $('drinkDockName');
     dom.drinkDockPct = $('drinkDockPct');
@@ -3438,17 +4673,42 @@
       e.preventDefault();
       var text = (dom.chatInput.value || '').trim();
       if (!text) return;
-      player.bubble = text.slice(0, 60);
-      player.bubbleAt = Date.now();
       dom.chatInput.value = '';
-      if (window.AwardsOnline && window.AwardsOnline.requestPresence) window.AwardsOnline.requestPresence();
+      sendChat(text);
     });
+    /* v2.0 — 상 건네기 · 무대 보기 버튼 */
+    if (dom.giveBtn) dom.giveBtn.addEventListener('click', openGiveAwardModal);
+    if (dom.stageViewBtn) dom.stageViewBtn.addEventListener('click', function () { stageViewOpen ? closeStageView() : openStageView(); });
+    if (dom.stageViewClose) dom.stageViewClose.addEventListener('click', closeStageView);
+    if (dom.svPrev) dom.svPrev.addEventListener('click', function () { changeSlide(-1); });
+    if (dom.svNext) dom.svNext.addEventListener('click', function () { changeSlide(1); });
+    if (dom.svGiveBtn) dom.svGiveBtn.addEventListener('click', openGiveAwardModal);
+    /* 빠른 감정표현 (아래 바 · 무대 보기 공용) + 던지기 */
+    document.addEventListener('click', function (e) {
+      var rb = e.target.closest ? e.target.closest('[data-react-idx]') : null;
+      if (rb) { e.preventDefault(); react(Number(rb.getAttribute('data-react-idx')) || 0); return; }
+      var tb = e.target.closest ? e.target.closest('[data-throw]') : null;
+      if (tb) { e.preventDefault(); throwItem(tb.getAttribute('data-throw')); return; }
+    });
+    /* 감정표현 바 접기/펼치기 */
+    if (dom.quickToggleBtn) dom.quickToggleBtn.addEventListener('click', function () {
+      var closed = dom.hudBottom.classList.toggle('qb-closed');
+      dom.quickToggleBtn.setAttribute('aria-expanded', closed ? 'false' : 'true');
+      syncDockHeight();
+    });
+    /* 💬 채팅 패널 */
+    if (dom.chatToggleBtn) dom.chatToggleBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleChatPanel(); });
+    if (dom.chatPanelClose) dom.chatPanelClose.addEventListener('click', function () { setChatPanel(false); });
+    /* iframe(YouTube) 안에서 한 번 누르면 재생 힌트 숨김 */
+    window.addEventListener('blur', function () { if (stageViewOpen) hideMediaHint(); });
+    if (dom.svMedia) dom.svMedia.addEventListener('pointerdown', function () { mediaHintHidden = true; }, true);
 
     /* 모달 닫기 */
     dom.modalBackdrop.addEventListener('click', closeModal);
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
         if (modalState.open) { closeModal(); return; }
+        if (stageViewOpen) { closeStageView(); return; }
         if (!dom.themePop.classList.contains('hidden') || !dom.langPop.classList.contains('hidden')) { hidePops(); return; }
       }
       if (e.key === 's' && (e.ctrlKey || e.metaKey)) {
@@ -3478,7 +4738,7 @@
     var KEYMAP = { ArrowUp: 'up', KeyW: 'up', w: 'up', W: 'up', ArrowDown: 'down', KeyS: 'down', s: 'down', S: 'down', ArrowLeft: 'left', KeyA: 'left', a: 'left', A: 'left', ArrowRight: 'right', KeyD: 'right', d: 'right', D: 'right' };
     var KEYNAME = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
     window.addEventListener('keydown', function (e) {
-      if (modalState.open) return;
+      if (modalState.open || stageViewOpen) return;
       var tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       var dir = KEYMAP[e.code] || KEYNAME[e.key];
@@ -3488,9 +4748,11 @@
       var dir = KEYMAP[e.code] || KEYNAME[e.key];
       if (dir) { keys[dir] = false; }
     });
-    window.addEventListener('blur', function () { keys = {}; });
-    window.addEventListener('resize', function () { resizeMapCanvas(); computeCamera(); });
-    window.addEventListener('orientationchange', function () { resizeMapCanvas(); computeCamera(); });
+    window.addEventListener('blur', function () { keys = {}; endJoystick(); });
+    window.addEventListener('resize', function () { resizeMapCanvas(); computeCamera(); syncDockHeight(); applyJoystickVisibility(); });
+    window.addEventListener('orientationchange', function () { resizeMapCanvas(); computeCamera(); syncDockHeight(); applyJoystickVisibility(); });
+    /* 모바일 가상 조이스틱 */
+    bindJoystick();
 
     /* 저장 방지 (일반 우클릭·드래그·길게 누르기) — 공식 저장 버튼은 JS 다운로드라 정상 동작 */
     document.addEventListener('contextmenu', function (e) {
@@ -3521,6 +4783,7 @@
     } else {
       updateMap(dt, tNow);
       drawMap(tNow);
+      if (stageViewOpen) drawStageView(tNow);
     }
   }
 
@@ -3540,12 +4803,15 @@
     document.documentElement.setAttribute('data-theme', themeId);
     loadSprites();
     buildGround();
+    buildReactionButtons();
     applyI18n();
     syncThemeButtons();
     resizeMapCanvas();
     bindGlobalEvents();
     initOnline();
     updateDrinkDock();
+    syncDockHeight();
+    applyJoystickVisibility();
     requestAnimationFrame(frame);
     /* 폰트 로드 후 캔버스 텍스트 갱신용 재드로우 */
     try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { /* 연속 루프가 자동 반영 */ }); } catch (e) {}
@@ -3585,8 +4851,38 @@
         zoom: zoom, cam: { x: Math.round(cam.x), y: Math.round(cam.y) },
         ctxAction: dom.ctxBtn ? dom.ctxBtn.dataset.act : '',
         peers: peers.map(function (p) { return { uid: p.uid, nick: p.nick, avatar: p.avatar, x: p.x, y: p.y, tx: p.tx, ty: p.ty, dir: p.dir, seat: p.seat, drink: p.drink, bubble: p.bubble, bubbleAt: p.bubbleAt }; }),
-        online: st ? { joined: st.joined, code: st.code, owner: st.owner, uid: st.uid, connecting: st.connecting, error: st.error, errorQuota: st.errorQuota, isOwner: st.isOwner, peerCount: st.peers ? st.peers.length : 0, max: st.max } : null,
-        adminBtnHidden: dom.adminBtn ? dom.adminBtn.classList.contains('hidden') : null
+        online: st ? { joined: st.joined, code: st.code, owner: st.owner, uid: st.uid, connecting: st.connecting, error: st.error, errorQuota: st.errorQuota, isOwner: st.isOwner, peerCount: st.peers ? st.peers.length : 0, max: st.max, updatedBy: st.updatedBy || '' } : null,
+        adminBtnHidden: dom.adminBtn ? dom.adminBtn.classList.contains('hidden') : null,
+        /* v2.0 상태 */
+        isMC: amIMc(),
+        isHost: isHostOnline(),
+        mcUids: (meta.mcUids || []).slice(),
+        giveBtnHidden: dom.giveBtn ? dom.giveBtn.classList.contains('hidden') : null,
+        stageScreen: {
+          kind: screenKind(),
+          youtubeUrl: (meta.screen && meta.screen.youtubeUrl) || '',
+          youtubeId: (meta.screen && meta.screen.youtubeId) || '',
+          gsheetUrl: (meta.screen && meta.screen.gsheetUrl) || '',
+          discordUrl: (meta.screen && meta.screen.discordUrl) || '',
+          slideCount: ((meta.screen && meta.screen.slides) || []).length,
+          slideIndex: currentSlideIndex(),
+          slideLen: ((meta.screen && meta.screen.slides) || []).map(function (s) { return String(s || '').length; })
+        },
+        chat: chatLog.map(function (c) { return { id: c.id, kind: c.kind, uid: c.uid, nick: c.nick, text: c.text, ts: c.ts, at: c._at || 0 }; }),
+        chatPanelOpen: chatPanelOpen,
+        chatUnread: chatUnread,
+        quickBarClosed: dom.hudBottom ? dom.hudBottom.classList.contains('qb-closed') : null,
+        stageViewOpen: stageViewOpen,
+        joystick: { visible: dom.joyWrap ? !dom.joyWrap.classList.contains('hidden') : false, on: dom.joyWrap ? dom.joyWrap.classList.contains('joy-on') : false, active: joystick.active, vecX: Math.round(joystick.vecX * 100) / 100, vecY: Math.round(joystick.vecY * 100) / 100 },
+        playerExtra: { bounceAt: player.bounceAt || 0, speechUntil: player.speechUntil || 0 },
+        speechFx: Object.keys(speechFx).map(function (u) { return { uid: u, text: speechFx[u].text, until: speechFx[u].until }; }),
+        trophies: Object.keys(trophies).map(function (u) { return { uid: u, until: trophies[u].until }; }),
+        screenFlash: screenFlash ? { kind: screenFlash.kind, award: screenFlash.award, winner: screenFlash.winner, message: screenFlash.message, until: screenFlash.until } : null,
+        projectiles: projectiles.length,
+        bursts: bursts.length,
+        throws: throwCount,
+        peersExtra: peers.map(function (p) { return { uid: p.uid, bounceAt: p.bounceAt || 0, bubbleRecvAt: p.bubbleRecvAt || 0 }; }),
+        dockH: document.documentElement.style.getPropertyValue('--dock-h')
       };
     },
     enterMap: function () { enterMap(); },
@@ -3631,6 +4927,32 @@
     sitSeat: sitSeat, standUp: standUp,
     triggerHotspot: triggerHotspot,
     acceptanceSpeech: acceptanceSpeech,
+    openSpeechModal: openSpeechModal,
+    giveSpeech: giveSpeech,
+    sendChat: sendChat,
+    react: react,
+    throwItem: throwItem,
+    openStageView: openStageView,
+    closeStageView: closeStageView,
+    changeSlide: changeSlide,
+    setChatPanel: setChatPanel,
+    toggleChatPanel: toggleChatPanel,
+    openChatPanel: function () { setChatPanel(true); },
+    openGiveAwardModal: openGiveAwardModal,
+    doGiveAward: doGiveAward,
+    toggleMc: toggleMc,
+    grantMc: function (uid) { if ((meta.mcUids || []).indexOf(uid) < 0) return toggleMc(uid); return true; },
+    revokeMc: function (uid) { if ((meta.mcUids || []).indexOf(uid) >= 0) return toggleMc(uid); return true; },
+    setScreen: function (sc) {
+      meta.screen = normScreen(sc);
+      commitMeta({ silentAdmin: true });
+      if (stageViewOpen) refreshStageView();
+      return true;
+    },
+    setJoystick: function (on) { joystick.force = true; joystick.on = !!on; applyJoystickVisibility(); return joystick.on; },
+    parseYouTubeId: parseYouTubeId,
+    parseGSheetEmbed: parseGSheetEmbed,
+    parseDiscordUrl: parseDiscordUrl,
     announceAward: announceAward, announceNextAward: announceNextAward,
     orderDrink: orderDrink, sipDrink: sipDrink,
     addGuestbookMessage: addGuestbookMessage,

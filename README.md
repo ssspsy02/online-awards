@@ -1,20 +1,41 @@
-# 🏆 온라인 시상식 무대 (`online-awards`) v1.1
+# 🏆 온라인 시상식 무대 (`online-awards`) v2.0
 
 레드카펫 입장 로비 → **시상식 무대 & 관객석** 탑다운 도트 맵에서 함께 즐기는 독립 웹앱(PWA)입니다.
 기존 `saengka-online`(생카)과 같은 방식이지만 **카페가 무대·관객석으로 바뀐** 별도 앱이며,
 기존 프로젝트 파일은 하나도 수정하지 않았습니다. (읽기·에셋 복사만 함)
 **굿즈·럭키드로우는 넣지 않았습니다.** (방문객 티켓 = 🎟️ VIP 초대권, 웰컴 기프트, 웰컴 드링크만)
 
-- 버전: **v1.1**
+- 버전: **v2.0**
 - 라이브: https://ssspsy02.github.io/online-awards/ (GitHub 공개 저장소 `ssspsy02/online-awards`, GitHub Pages `main` / 루트)
-- 코드 버전 쿼리: `?v=1.1` (HTML·JS·CSS 버전 엇갈림 방지)
-- 서비스 워커 캐시: `online-awards-awards-v2` (`sw.js`, HTML/JS/CSS/JSON = network-first, 이미지·폰트 = cache-first, 등록 시 `updateViaCache:'none'`)
+- 코드 버전 쿼리: `?v=2.0` (HTML·JS·CSS 버전 엇갈림 방지)
+- 서비스 워커 캐시: `online-awards-awards-v3` (`sw.js` `CACHE_VERSION = 'awards-v3'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트 = cache-first, 등록 시 `updateViaCache:'none'`)
 
-### v1.1 변경 사항 (2026-12-29)
+### v2.0 변경 사항 (2026-12-30)
 
-- **로비 하단 정리(390 폭 겹침 수정)**: 하단 트로피와 안내 문구 `레드카펫을 따라 무대와 관객석으로 들어와 보세요`·입장 버튼이 겹치던 문제를 수정했습니다. `drawLobby` 가 캔버스 아치(발랑스 상단 띠 아래)와 트로피 꼭대기 위를 같은 식으로 계산해 `#lobbyInner` 의 위/아래 여백으로 넣고, `.lobby-hint` 에 `word-break: keep-all` 을 적용했습니다. (390×844: 안내 문구 아래 → 트로피 꼭대기 간격 83px, 겹침 0 · 320×640 에서도 13px 확보)
-- **VIP 초대권 모달 안내 문구 줄바꿈**: `.modal-sub` 에 `word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance;` 를 적용해 끝의 `요` 한 글자만 다음 줄로 넘어가던 고아 줄바꿈을 없앴습니다. (390 폭에서 두 줄 균형: `내 이름과 좌석이 찍힌 오늘 밤의` / `초대권 — PNG로 저장해 추억해 보세요`)
-- **버전 갱신**: `index.html` 자산 `?v=1.1`, `sw.js` `CACHE_VERSION = 'awards-v2'`(캐시 이름 `online-awards-awards-v2`), `app.js` `VERSION = '1.1'`.
+1. **모바일 가상 조이스틱 + "모바일에서 상대가 안 보이던 버그" 근본 수정**
+   - 좌하단 아날로그 **가상 조이스틱**(8방향 자유 이동 · 아날로그 세기 · 데드존 0.18)을 추가했습니다. 터치/모바일 뷰포트(`pointer: coarse` 또는 폭 ≤ 900px)에서 자동 표시되고, 조이스틱 위 🎮 토글로 켜고 끄며(설정 `awards_v1_joy` 기억) 기존 탭 이동·WASD/방향키와 충돌 없이 병행 동작합니다. 조이스틱이 보일 때 가운데 맥락 버튼(`🧍 일어나기` · `📺 무대 보기`)이 조이스틱을 피해 오른쪽에 놓이도록 `body.has-joy` 레이아웃을 적용했습니다.
+   - **버그 원인 (online.js · app.js)**: (a) 접속자 신선도 판정이 *상대의 `ts`와 내 `Date.now()`의 차이*(`now - ts > STALE_MS`)여서 **휴대폰 시계가 PC보다 25초 이상 뒤처지면 상대가 안 보이고**(서버 시계가 앞선 방장은 그 접속자를 유령으로 보고 주기적으로 삭제까지 했습니다), (b) 이펙트(부문 발표 컨페티·연단 자막)도 `Date.now() - fx.ts`가 `0~20초`일 때만 실행해 **기기 시계가 어긋나면 모바일에서 통째로 무시**됐으며, (c) 상대 말풍선 만료(`now - bubbleAt < 6000`)도 원격 시계를 그대로 비교했습니다.
+     → **수정**: presence 신선도를 **"그 접속자의 값이 바뀐 걸 내가 마지막으로 목격한 로컬 시각"(`presenceSeen`) 기준**으로 바꾸고, 이펙트는 **원격 ts 대신 새 이벤트 id가 들어온 로컬 수신 시점**에 바로 실행(첫 스냅샷은 재생 안 함), 말풍선은 **로컬 수신 시각(`bubbleRecvAt`)** 기준 6초, 채팅/수상 소감 정렬·시각도 전부 로컬 수신 시각(`_at`) 기준으로 통일했습니다. 또 내 presence가 방 문서에서 사라지면(다른 기기 시계 오차로 정리됐거나 숨김 처리 등) 2.5초 간격으로 **자동 복구 재전송**합니다.
+     (v1.1 소스로 같은 모의 환경에서 재현: 모바일 시계 −120초 → PC 호스트가 그 손님을 보지 못함, 모바일 시계 ±30~120초 → 부문 발표 컨페티 0회. v2.0에서는 둘 다 정상 — 아래 검증 참고)
+2. **좌석 착석 시 `[📺 무대 보기]` + 무대 대형 스크린 확장·미디어 연동**
+   - **모든 좌석**(A1~A8 · B1~B8)에 앉으면 `🧍 일어나기` 옆에 `📺 무대 보기` 버튼이 뜹니다. 누르면 오버레이 뷰가 열립니다: 상단에 **무대·대형 스크린·연단**(같은 Canvas 렌더를 680×470 영역으로 확대) + 아래 **대형 미디어 화면**(확장) + 현재 발표 중 수상 부문 카드 + 던지기/감정표현/상 건네기 빠른 버튼 + `무대 보기 닫기`.
+   - `⚙️ 관리 → 무대 스크린` 탭(주최자 전용, 온라인 동기화 `keys.meta.screen`):
+     - **YouTube**: `watch?v=` · `youtu.be/` · `shorts/` · `live/` · `youtube-nocookie.com/embed/...` 모두 파싱 → `https://www.youtube-nocookie.com/embed/{id}?mute=0&rel=0&playsinline=1` iframe + 각자 첫 터치 안내(`▶ 화면을 한 번 눌러 재생하세요`, iframe을 누르면 사라짐)
+     - **Google Slides**: 공유 링크(`docs.google.com/presentation/d/…/edit`)를 자동으로 `/embed` 주소로 변환해 iframe 임베드
+     - **이미지 슬라이드**: 여러 장 업로드(최대 15장 · 자동 압축으로 950KB 안전선 준수) → 각 이미지는 `awards/{roomCode}/assets/slide_0, slide_1…` 서브컬렉션에 분리 저장(`assetref:` 참조) + **방장·MC의 `◀ 이전 / 다음 ▶` 슬라이드 번호 실시간 동기화**(`keys.meta.screen.slideIndex` 부분 업데이트 — 방장이 바꾸면 게스트 전체에, MC가 바꾸면 방장도 채택)
+     - **Discord**: 보안 정책상 iframe 불가 → 초대/채널 링크(`discord.gg` / `discord.com`) 저장 → 무대 스크린(무대 보기) 하단에 **`🎧 디스코드 열기`** 원탭 버튼(`target=_blank rel=noopener`)
+   - 맵의 대형 스크린(Canvas)도 현재 모드를 반영합니다: 이미지 슬라이드 그림 + `3 / 8` 배지, YouTube/Google Slides/Discord 아이콘 안내, 발표/수여 시 황금 플래시 배너.
+3. **`[🎤 수상 소감 말하기]` 직접 입력 + `[💬 채팅]` 패널**
+   - 연단의 `🎤 수상 소감 말하기` 는 이제 **직접 입력하는 팝업**(기본 멘트로 비워 보내기 가능, Enter 전송)을 띄우고, 입력한 문장이 캐릭터 위 큰 말풍선 + **무대 자막** + **실시간 채팅 로그(🏆 수상 소감 배지)** + 컨페티/스포트라이트로 **접속자 전원에게** 표시됩니다(`keys.chat` kind `speech`).
+   - 하단 `💬` 버튼으로 **채팅 패널**을 접고 펼칩니다. 말풍선과 별개로 기록이 남아 놓친 대화를 볼 수 있고(최근 **50개** 상한, `keys.chat` 실시간 동기화, id 합집합 병합, 기존 노드 재사용 **무깜빡임** 렌더링), 닫혀 있으면 안 읽음 배지(`#chatUnread`)가 쌓입니다.
+4. **빠른 감정표현 8종(이모지 + 한마디 + 살짝 통통)**
+   - `🖕 이의있음!` `🫶 사랑해~` `👏 축하해~` `👍 좋은데?` `👎 우~` `🎉 대박!` `😲 어머나!` `😄 ㅋㅋㅋ` — 누르면 말풍선에 이모지+문구가 뜨고 캐릭터가 짧게 두 번 통통(360ms · 6px) 튀며 `keys.fx.<uid>` 로 전원에게 동기화됩니다. 바는 `😊` 버튼으로 접기/펼치기 가능(컴팩트 34px 높이, 하단 도크 높이 `--dock-h` 를 JS로 측정해 맥락 버튼·드링크 도크가 항상 위에 뜸).
+5. **관객석 → 무대 꽃·토마토 던지기**
+   - `💐 꽃 던지기` / `🍅 토마토 던지기`(하단 바 + 무대 보기) → 내 캐릭터에서 무대로 **포물선 비행 + 톡 터지는 연출**, `keys.fx.<uid>` kind `throw` 로 실시간 동기화, **600ms 쿨타임**으로 쓰기 폭탄 방지. 꽃다발·토마토·터짐은 전부 Canvas 도형.
+6. **🎤 사회자(MC) 지정 + `[🏆 상 건네기]`**
+   - 방장이 `👥` 접속자 목록에서 **`🎤 MC 지정 / MC 해제`**(`keys.meta.mcUids` 동기화). 방장은 기본 MC이며, 이름표(Canvas `🎤MC` 골드 배지)와 접속자 목록에 `🎤 MC` 로 표시됩니다.
+   - MC가 할 수 있는 것은 **`🏆 상 건네기`** 와 무대 보기의 **슬라이드 넘기기**뿐입니다. ⚙️ 관리(설정·초기화 등)는 MC에게 열리지 않으며(버튼 숨김 + `pushMeta` 호스트 전용 가드), 메타를 바꿔도 방에 반영되지 않습니다.
+   - `🏆 상 건네기`: 대상자(무대 전체 / 나 / 접속자) + 시상 부문(등록 부문 선택 또는 직접 입력) + 축하 한마디 → **대형 스크린 황금 발표 플래시 + 황금 컨페티 + 대상자 머리 위 🏆 배지 + 채팅 로그 🏆 축하 공지 + 토스트**가 실시간 동기화됩니다(`keys.fx.<uid>` kind `give` + `keys.chat` kind `award`).
 
 ---
 
@@ -40,37 +61,38 @@ python3 -m http.server 8080
 - 하단 출처 표기: `ぴぽや (Pipoya)` · `Galmuri` 링크 포함
 
 ### 2-2. 메인 맵 — 시상식 무대 & 관객석 (Canvas, 월드 960×1280)
-- **상단 중앙 시상식 무대**: 벨벳 커튼 · 발랑스 전구 · **대형 스크린**(행사 제목 + 현재 수상 부문 + 수상자 + 한 줄 코멘트) · 스포트라이트 원추 빔 3개 · 연단(Podium) · 황금 트로피
-  - 무대 계단으로 올라가 **연단 근처에서 탭(=수상 소감 말풍선 버튼) → 수상 소감 말풍선 + 폭죽(컨페티) + 스포트라이트 강조**
-  - **대형 스크린을 클릭/탭 → 다음 시상 부문 발표** + 컨페티 + 연단 말풍선 (온라인이면 모두의 화면에 컨페티 트리거)
+- **상단 중앙 시상식 무대**: 벨벳 커튼 · 발랑스 전구 · **대형 스크린**(행사 제목 + 현재 수상 부문 + 수상자 + 한 줄 코멘트 / 무대 스크린 미디어 / 수상 플래시) · 스포트라이트 원추 빔 3개 · 연단(Podium) · 황금 트로피
+  - 무대 계단으로 올라가 **연단 근처에서 `🎤 수상 소감 말하기`** → 직접 입력 팝업 → 실제 입력 문장이 말풍선 + 무대 자막 + 채팅 + 폭죽
+  - **대형 스크린을 클릭/탭 → 다음 시상 부문 발표** + 컨페티 + 연단 말풍선 (온라인이면 모두의 화면에 컨페티·스크린 플래시)
 - **중앙 레드카펫 통로**: 입구에서 무대 계단까지, 골드 스탠션 로프·다이아 패턴
-- **좌우 관객석**: 벨벳 의자 **16석**(왼쪽 A1~A8 · 오른쪽 B1~B8, 4줄×2열씩) — 앉기 가능, 착석 시 항상 **무대 방향(`up`)** 고정. 의자 번호가 VIP 초대권 좌석 번호에 반영됨
-- **하단 좌측 웰컴 드링크 바**: 논알콜 스파클링 · 아메리카노 · 자몽 에이드 · 핫초코 4종. 주문하면 캐릭터가 컵을 들고, `한 모금`마다 **100 → 75 → 50 → 25 → 0%**. 다시 주문하면 새로 100% 시작. 화면 우하단 드링크 도크에 남은 양 표시
+- **좌우 관객석**: 벨벳 의자 **16석**(왼쪽 A1~A8 · 오른쪽 B1~B8, 4줄×2열씩) — 앉기 가능, 착석 시 항상 **무대 방향(`up`)** 고정, 착석하면 **`📺 무대 보기`** 버튼 노출. 의자 번호가 VIP 초대권 좌석 번호에 반영됨
+- **하단 좌측 웰컴 드링크 바**: 논알코올 스파클링 · 아메리카노 · 자몽 에이드 · 핫초코 4종. 주문하면 캐릭터가 컵을 들고, `한 모금`마다 **100 → 75 → 50 → 25 → 0%**. 다시 주문하면 새로 100% 시작. 화면 우하단 드링크 도크에 남은 양 표시
 - **하단 우측 웰컴 기프트(구디백) 데스크**: `웰컴 기프트 열기` → 수령 → 감사 카드 + **VIP 기념 배지** + 주최자 업로드 이미지 슬롯(기본 공란). 주최자 토글(기본 OFF)로 **원본 이미지 저장 허용/차단**
-- **무대 우측 옆 포토월(Step & Repeat)**: 배경 3종(골드 스텝 / 벨벳 커튼 / 미드나잇) · 프레임 3종(골드 스타 / 리본 / 심플) + 아바타 + 이름 → **PNG 저장**
-- **무대 좌측 옆 축하 방명록 보드**: 최근 메시지 미리보기 + 모달에서 작성/조회. **무깜빡임**(변경된 때에만 DOM을 갱신하고 기존 노드를 재사용)
+- **무대 우측 옆 포토월(Step & Repeat)**: 배경 3종 · 프레임 3종 + 아바타 + 이름 → **PNG 저장**
+- **무대 좌측 옆 축하 방명록 보드**: 최근 메시지 미리보기 + 모달에서 작성/조회. **무깜빡임**
 - **아바타**: Pipoya NEKONIN 고양이·곰 **32종 스프라이트 그리드** + 닉네임(최대 12자) + 🎲 랜덤 + 미니 무대 미리보기
 - **부드러운 걷기**: 이동 중에만 `±0.04rad` 사인파 흔들림, 정지 시 0으로 감쇠. 이동 속도 **240px/s**
-- **시야 밖 이름표·말풍선 컬링** (화면 밖 개체의 이름표/말풍선은 그리지 않음)
-- **말풍선/채팅**: 하단 입력창에서 말하기 → 캐릭터 위 말풍선(6초)
-- **조작**: 모바일·PC **탭/클릭 이동** + **WASD / 방향키** 이동. 가까이 가면 화면 하단에 맥락 버튼(💺 좌석 앉기 / 🎤 수상 소감 / 🍹 드링크 주문 / 🎁 기프트 / 📸 포토월 / ✍️ 방명록 / 🧍 일어서기)이 나타남. 물건을 직접 탭하면 가까이 걸어가서 자동으로 이용
+- **시야 밖 이름표·말풍선 컬링** (화면 밖 개체의 이름표/말풍선은 그리지 않음 / 캐릭터 본체는 항상 그림)
+- **말풍선/채팅**: 하단 입력창에서 말하기 → 캐릭터 위 말풍선(6초) + `💬 채팅` 패널 기록
+- **조작**: 모바일·PC **탭/클릭 이동** + **WASD / 방향키** + 모바일 **가상 조이스틱**. 가까이 가면 화면 하단에 맥락 버튼(💺 좌석 앉기 / 🎤 수상 소감 / 📺 무대 보기 / 🍹 드링크 주문 / 🎁 기프트 / 📸 포토월 / ✍️ 방명록 / 🧍 일어서기)이 나타남. 물건을 직접 탭하면 가까이 걸어가서 자동으로 이용
 
 ### 2-3. 방문객 티켓 — `🎟️ VIP 초대권`
 - 닉네임 · 아바타 · 행사명 · 날짜 · **좌석 번호**(앉은 좌석, 앉지 않았으면 `자유석`)가 찍힌 도트 티켓 모달 + **PNG 저장** (`awards-ticket-<닉네임>.png`)
 
-### 2-4. 주최자 관리 모달 (`⚙️`) — 4탭
-1. **행사 정보**: 제목 · 부제 · 날짜 · 현재 무대 스크린 문구 → 저장하면 로비·HUD·무대 스크린·VIP 초대권에 바로 반영
-2. **시상 부문**: 부문명 · 수상자 · 한 줄 코멘트 **추가 / 수정 / 삭제(2단계 확인)** + **발표** 버튼(무대 스크린 전환 + 컨페티 + 연단 말풍선)
-3. **웰컴 기프트**: 제목 · 감사 문구 · 이미지 업로드(자동 압축) · **원본 이미지 저장 허용 토글(기본 OFF)** · 저장
-4. **데이터**: **JSON 백업 다운로드** · **JSON 복원** · **전체 초기화**(2단계 확인 → 새로 시작)
+### 2-4. 주최자 관리 모달 (`⚙️`) — 5탭
+1. **행사 정보**: 제목 · 부제 · 날짜 · 현재 무대 스크린 문구
+2. **시상 부문**: 부문명 · 수상자 · 한 줄 코멘트 **추가 / 수정 / 삭제(2단계 확인)** + **발표** 버튼
+3. **무대 스크린** (v2.0): `제목·부문` / `YouTube` / `Google Slides` / `이미지 슬라이드` / `Discord` — 위 1번 항목 참고
+4. **웰컴 기프트**: 제목 · 감사 문구 · 이미지 업로드(자동 압축) · **원본 이미지 저장 허용 토글(기본 OFF)** · 저장
+5. **데이터**: **JSON 백업 다운로드** · **JSON 복원** · **전체 초기화**(2단계 확인 → 새로 시작)
 
 ### 2-5. 저장 방지 (`awards-protect`)
-- 일반 우클릭 · 드래그 · 길게 눌러 저장 · 텍스트 드래그 선택 방지(CSS `user-select:none` / `-webkit-touch-callout:none` / `-webkit-user-drag:none` + JS `contextmenu`·`dragstart`·`selectstart` 차단). 입력창은 예외
+- 일반 우클릭 · 드래그 · 길게 눌러 저장 · 텍스트 드래그 선택 방지(CSS + JS `contextmenu`·`dragstart`·`selectstart` 차단). 입력창은 예외
 - **공식 저장 버튼은 정상 동작**: 티켓 PNG · 포토월 PNG · (허용 시) 웰컴 기프트 원본 이미지 · JSON 백업
 
 ### 2-6. 테마 · 언어
 - 테마 3종은 CSS 변수(`html[data-theme]`) + Canvas 팔레트(`PALETTES`)를 함께 바꿔 로비·무대·의자·카펫·컨페티 색까지 즉시 전환
-- 번역은 `i18n.js` 의 UI 라벨 149키 × 4개 언어. 사용자 데이터는 번역하지 않음
+- 번역은 `i18n.js` 의 UI 라벨 × 4개 언어. 사용자 데이터는 번역하지 않음
 
 ---
 
@@ -81,33 +103,32 @@ python3 -m http.server 8080
 | 구분 | 온라인 생카 | 온라인 시상식 |
 |---|---|---|
 | 방 문서 | `saengka/{cafeCode}` | **`awards/{roomCode}`** (`kind: 'awards'`, `XXXX-XXXX`) |
-| 큰 이미지 | `saengka/{cafeCode}/assets/{assetKey}` | **`awards/{roomCode}/assets/{assetKey}`** (웰컴 기프트 이미지 `gift_image`, 950KB 안전선) |
+| 큰 이미지 | `saengka/{cafeCode}/assets/{assetKey}` | **`awards/{roomCode}/assets/{assetKey}`** (웰컴 기프트 `gift_image` · 이미지 슬라이드 `slide_0..` — 950KB 안전선) |
 
-- `firebase-config.js` 의 값(`projectId: "saengka-online"` 등)은 `exports/saengka-online/firebase-config.js` 와 **완전히 동일한 공개 값**을 그대로 복사했습니다. (생카 파일은 수정하지 않음)
-- **초대 링크**: `?awards=XXXX-XXXX` 또는 `?room=XXXX-XXXX` 로 자동 입장. `👥` 버튼(온라인 모달)에서 방 만들기 · 방 코드로 입장 · 방 코드/초대 링크 복사 · 방 나가기 · 접속자 목록 확인
-- **게스트(방장이 아닌 접속자)에게는 `⚙️` 주최자 관리 버튼이 숨겨집니다.** 방장(방을 만든 사람)에게만 표시. 로컬 모드(방 미접속)에서는 내 기기 저장소로 관리 가능
+- `firebase-config.js` 의 값(`projectId: "saengka-online"` 등)은 `exports/saengka-online/firebase-config.js` 와 **동일한 공개 값** 그대로입니다. (생카 파일은 수정하지 않음)
+- **초대 링크**: `?awards=XXXX-XXXX` 또는 `?room=XXXX-XXXX` 로 자동 입장. `👥` 버튼(온라인 모달)에서 방 만들기 · 방 코드로 입장 · 방 코드/초대 링크 복사 · 방 나가기 · 접속자 목록(방장의 `🎤 MC 지정/해제`) 확인
+- **게스트(방장이 아닌 접속자)에게는 `⚙️` 주최자 관리 버튼이 숨겨집니다.** MC도 ⚙️는 숨겨집니다(권한은 `🏆 상 건네기` + 슬라이드 넘기기만). 로컬 모드(방 미접속)에서는 내 기기 저장소로 관리 가능
 - 한 방 최대 **10명**
-- **실시간 동기화 대상**
-  - 접속자 닉네임 · 아바타 · 좌표 · 방향 — 타인 이동은 **280px/s 보간 이동** (2초 스로틀 + 정지 후 마지막 좌표 1회 전송, 동일 값 스킵, 12초 heartbeat, 25초 지난 유령 정리)
-  - **좌석(`seat`)** · **드링크(`drink`: id/pct)** · **말풍선(`bubble`, `bubbleAt`)**
-  - **행사 정보 · 시상 부문 · 현재 발표 부문 · 웰컴 기프트(`allowGiftDownload` 포함)** (`keys.meta`, 방장만 — 700ms 디바운스)
-  - **축하 방명록** (`keys.guestbook`, 400ms 디바운스, id 기준 합집합 병합, **무깜빡임** 목록 갱신)
-  - **컨페티 트리거** (`keys.fx` — 방장이 부문을 발표하면 모든 접속자 화면에 폭죽 + 연단 말풍선)
+- **실시간 동기화 대상 (방 문서 `keys`)**
+  - `presence`: 닉네임 · 아바타 · 좌표 · 방향 · 좌석 · 드링크 · 말풍선 — 타인 이동은 **280px/s 보간**, 2초 스로틀 + 정지 후 최종 좌표 1회, 동일 값 스킵, 12초 heartbeat, **25초 이상 갱신 없는 유령 정리(방장, 20초 간격)**. 신선도는 **로컬 목격 시각(presenceSeen)** 기준(기기 시계 오차 무관), 내 presence가 사라지면 자동 재전송
+  - `meta`: 행사 정보 · 시상 부문 · 현재 발표 부문 · 웰컴 기프트(`allowGiftDownload`) · **무대 스크린(`screen`: kind/youtubeId/gsheetUrl/discordUrl/slides/slideIndex)** · **MC 명단(`mcUids`)** — 방장만(700ms 디바운스). `meta.screen.slideIndex` 는 방장·MC가 **부분 업데이트**로 동기화
+  - `guestbook`: 축하 방명록 (400ms 디바운스, id 합집합 병합, 무깜빡임)
+  - `chat` (v2.0): 채팅 · 수상 소감 · 축하 공지 로그 — 최근 **50개**, 350ms 디바운스, id 합집합 병합(로컬 수신 시각 `_at` 기준 정렬), 무깜빡임
+  - `fx.<uid>` (v2.0): **접속자별 자기 슬롯**에만 쓰는 이펙트 이벤트 — `award`(부문 발표) · `reaction`(감정표현) · `throw`(꽃/토마토) · `give`(MC 상 건네기). 새 이벤트 id가 들어오면 로컬 수신 즉시 실행(첫 스냅샷은 재생 안 함 → 시계 오차·동시 클릭 충돌 없음)
 - **안전장치**: 모든 요청 **15초 타임아웃** · 같은 값 쓰기 스킵 · **무료 일일 한도 초과(`resource-exhausted`) 시 친절 안내 + 로컬 모드 자동 폴백** · 권한 오류/오프라인/익명 로그인 실패/방 없음/정원 초과/잘못된 코드 등 한국어 안내 · 연결이 끊겨도 앱은 로컬 모드로 100% 계속 동작
 - 브라우저가 숨겨지거나 페이지를 떠나면 내 presence를 정리하고, 다시 보이면 즉시 재전송
 
 ### ⚠️ Firestore 규칙 게시 (통합 `firestore.rules`)
 
-`exports/online-awards/firestore.rules` 는 **통합본**입니다.
+`exports/online-awards/firestore.rules` 는 **통합본**이며 v2.0에서 **변경하지 않았습니다**(새 키 `chat` · `fx.<uid>` · `meta.screen` · `meta.mcUids` 는 기존 `keys` 맵 안에 들어가므로 그대로 동작).
 
-- 기존 `exports/saengka-online/firestore.rules` 의 **`match /saengka/{cafeCode}` 블록을 문구·들여쓰기까지 100% 그대로 보존**하고, 그 아래에 `match /awards/{roomCode}` + `match /awards/{roomCode}/assets/{assetKey}` 블록을 추가했습니다. (catch-all `match /{document=**}` 는 맨 아래 그대로)
+- 기존 `exports/saengka-online/firestore.rules` 의 **`match /saengka/{cafeCode}` 블록을 문구·들여쓰기까지 100% 그대로 보존**하고, 그 아래에 `match /awards/{roomCode}` + `match /awards/{roomCode}/assets/{assetKey}` 블록이 있습니다.
 - **콘솔 게시 방법**
   1. <https://console.firebase.google.com> → 프로젝트 **`saengka-online`** 선택
   2. 왼쪽 **Firestore Database → 규칙(Rules)** 탭
   3. 이 저장소의 `firestore.rules` **전체 내용**을 그대로 붙여넣고 **[게시(Publish)]**
-  4. Authentication → Sign-in method → **익명(Anonymous)** 이 켜져 있는지 확인 (생카와 공용, 이미 켜져 있으면 그대로)
-- 주의: 게시하면 기존 `saengka/{cafeCode}` 규칙이 사라지는 것이 아니라 **통합본 전체(생카 블록 + 시상식 블록)로 대체**됩니다. 생카 블록은 원문 그대로라 생카 앱도 계속 정상 동작합니다.
-- 규칙을 아직 게시하지 않아도 시상식 앱은 **로컬 모드로 안전하게** 동작하고, 온라인 연결 시도 시에만 권한 안내가 표시됩니다.
+  4. Authentication → Sign-in method → **익명(Anonymous)** 이 켜져 있는지 확인 (생카와 공용)
+- 주의: 게시하면 통합본 전체(생카 블록 + 시상식 블록)로 대체됩니다. 생카 블록은 원문 그대로라 생카 앱도 계속 정상 동작합니다.
 
 ---
 
@@ -115,15 +136,16 @@ python3 -m http.server 8080
 
 | 키 (localStorage) | 내용 |
 |---|---|
-| `awards_v1_meta` | 행사 정보 · 시상 부문 · 현재 부문 · 웰컴 기프트(이미지 포함) |
+| `awards_v1_meta` | 행사 정보 · 시상 부문 · 현재 부문 · 웰컴 기프트 · **무대 스크린(`screen`) · MC 명단(`mcUids`)** |
 | `awards_v1_profile` | 아바타 id · 닉네임 · 좌석 번호(`ticketSeat`) |
 | `awards_v1_guestbook` | 축하 방명록(최대 150개) |
-| `awards_v1_theme` / `awards_v1_lang` | 테마(`royal`/`velvet`/`midnight`) · 언어(`ko`/`en`/`ja`/`zh`) |
+| `awards_v1_theme` / `awards_v1_lang` / `awards_v1_joy` | 테마 · 언어 · 조이스틱 토글 |
 | `awards_v1_gift_claimed` | 웰컴 기프트 수령 여부 |
 
-- IndexedDB `awards-v1` → 저장소 `kv` → 키 `gift_image`: 웰컴 기프트 이미지 백업(localStorage 용량 초과 대비). 실패해도 무시하고 계속 동작
+- IndexedDB `awards-v1` → 저장소 `kv` → `gift_image` · `slides`(이미지 슬라이드 백업, localStorage 용량 초과 대비). 실패해도 무시하고 계속 동작
 - 모든 localStorage/IndexedDB 접근은 try/catch 로 감싸 **저장소가 막힌 브라우저에서도 앱이 정상 동작**합니다.
-- 관리 → 데이터 탭의 **JSON 백업/복원**은 위 데이터를 모두 한 파일(`online-awards-backup-YYYYMMDD-HHmm.json`)로 저장/복원합니다.
+- 채팅 로그(`chatLog`)는 메모리(세션) 기준 — 방에 접속하면 `keys.chat` 으로 접속자끼리 공유됩니다.
+- 관리 → 데이터 탭의 **JSON 백업/복원**은 행사 정보(무대 스크린·MC 명단 포함)·프로필·방명록을 한 파일(`online-awards-backup-YYYYMMDD-HHmm.json`)로 저장/복원합니다.
 
 ---
 
@@ -131,16 +153,16 @@ python3 -m http.server 8080
 
 ```
 exports/online-awards/
-├── index.html            로비 · 맵 HUD · 팝업 · 모달 루트
-├── styles.css            3테마 CSS 변수 · 레이아웃 · 모달 · 반응형(390~1280)
-├── i18n.js               UI 라벨 번역 ko/en/ja/zh (149키)
-├── app.js                로비/맵 Canvas 렌더 · 이동·충돌·좌석 · 드링크/기프트/포토월/방명록/티켓/관리 · i18n 적용 · 온라인 훅
-├── online.js             실시간 온라인 (awards/{roomCode} · Firestore · presence/meta/guestbook/fx)
+├── index.html            로비 · 맵 HUD · 하단 도크(감정표현·던지기·채팅) · 조이스틱 · 채팅 패널 · 무대 보기 오버레이 · 모달 루트
+├── styles.css            테마 CSS 변수 · 레이아웃 · 신규 UI(조이스틱/채팅/무대 보기/무대 스크린 관리) · 반응형(390~1280)
+├── i18n.js               UI 라벨 번역 ko/en/ja/zh
+├── app.js                로비/맵 Canvas 렌더 · 이동·충돌·좌석 · 드링크/기프트/포토월/방명록/티켓/관리 · 감정표현·던지기·수상 소감·채팅·MC·상 건네기·무대 보기 · 온라인 훅
+├── online.js             실시간 온라인 (awards/{roomCode} · Firestore · presence/meta/guestbook/chat/fx/slide)
 ├── firebase-config.js    saengka-online 과 동일한 공개 Firebase 설정 (window.AWARDS_FIREBASE_CONFIG)
-├── firestore.rules       통합 보안 규칙 (saengka 블록 원문 보존 + awards 블록 추가)
-├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트, cache awards-v1)
+├── firestore.rules       통합 보안 규칙 (v1.0과 동일 · 변경 없음)
+├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트, cache awards-v3)
 ├── manifest.json         PWA 매니페스트
-├── icon-192.png / icon-512.png / apple-touch-icon.png  (코드로 그린 트로피 아이콘)
+├── icon-192.png / icon-512.png / apple-touch-icon.png
 └── assets/
     ├── nekonin/pipo-nekonin001~032.png   Pipoya NEKONIN 32종 (96×128, 4방향×3프레임)
     └── fonts/Galmuri11.woff2 · Galmuri11-Bold.woff2 · Galmuri9.woff2 · Galmuri7.woff2
@@ -151,64 +173,37 @@ exports/online-awards/
 ## 6. 에셋과 출처
 
 - **Character sprites**: [ぴぽや (Pipoya)](https://pipoya.itch.io/pipoya-free-rpg-character-sprites-nekonin) — *PIPOYA FREE RPG Character Sprites NEKONIN* (고양이·곰 32종, 96×128). `exports/saengka-online/assets/nekonin/` 에서 **원본 그대로 복사**해 사용하며 재배포하지 않습니다.
-- **Font**: [Galmuri](https://quiple.dev/galmuri) (OFL, © quiple) — Galmuri 11 / 11-Bold / 9 / 7 4종을 `exports/saengka-online/assets/fonts/` 에서 복사해 로컬 번들로 포함
-- **그 외 모든 그래픽**: 로비 아치·커튼·전구·레드카펫·스탠션, 무대·스크린·스포트라이트·트로피·연단, 의자, 드링크 바·컵 4종, 기프트 데스크·구디백, 방명록 보드, 포토월, 컨페티, 티켓·포토월 캔버스, 아이콘, UI = **HTML5 Canvas / CSS 코드로 직접 그림**. **AI 생성 이미지 0장**. 외부 배경 이미지 없음
+- **Font**: [Galmuri](https://quiple.dev/galmuri) (OFL, © quiple) — 4종을 로컬 번들로 포함
+- **그 외 모든 그래픽**: 로비·무대·스크린·트로피·의자·소품, **꽃다발·토마토·터짐 파티클·🏆 배지·MC 배지·조이스틱·채팅 패널·무대 보기 UI** = **HTML5 Canvas / CSS 코드로 직접 그림**. 이모지는 시스템 이모지 폰트. **AI 생성 이미지 0장**. 외부 배경 이미지 없음
+- YouTube·Google Slides iframe은 주최자가 입력한 공개 링크만 임베드(무료, API 키 없음)
 
 ---
 
-## 7. 안정성 포인트
-
-- `sw.js`: HTML·JS·CSS·JSON **network-first**(`cache:'no-cache'`) → 오프라인/실패 시에만 캐시 폴백, 이미지·폰트 cache-first. `register('./sw.js', { updateViaCache: 'none' })` + `?v=1.1` 쿼리. 오프라인 새로고침도 부팅 확인(테스트 완료)
-- **`footY` 기준 Y-sort**: 의자 · 방명록 보드 · 포토월 · 연단 · 바 · 기프트 데스크 · 캐릭터/접속자가 발밑 기준으로 정렬되어 앞뒤 가림이 자연스러움
-- 모든 Canvas 2D 컨텍스트에 `{ willReadFrequently: true }`
-- 충돌: 걷기 가능 영역(무대·계단·본층) 합집합 + 고체(연단·의자 16석·바·데스크·보드) 원형 충돌, 막히면 가장 가까운 빈 자리로 보정
-- localStorage/IndexedDB 예외 처리, 15초 타임아웃, 동일 값 스킵, 2초 스로틀, 방명록 무깜빡임, 시야 밖 이름표/말풍선 컬링
-- 콘솔 에러·경고·`pageerror`·4xx/5xx **0건** (아래 검증)
-
----
-
-## 8. 검증 결과 (v1.0)
+## 7. 검증 결과 (v2.0 · 로컬)
 
 로컬 서버 + Playwright(Chromium headless)로 검증했고, **모든 수치는 실제 실행 결과**입니다.
 
 | 스위트 | 내용 | 결과 |
 |---|---|---|
-| 코어 플로우 ×3뷰포트 | **390×844 · 768×1024 · 1280×800** — 로비·3테마·4언어·아바타 32종 입장·키보드/탭 이동·걷기 흔들림/감쇠·좌석 `up` 앉기(버튼/탭)·수상 소감 말풍선+컨페티+스포트라이트·스크린 탭 발표·드링크 주문/마시기/재주문·웰컴 기프트 수령·포토월 PNG·방명록 작성/무깜빡임(DOM mutation 0 + 노드 재사용)·VIP 초대권 PNG·주최자 관리 4탭(행사·부문 CRUD/발표·기프트 업로드/허용 토글·JSON 백업/복원·초기화)·기프트 원본 저장 허용/차단·3테마 전환·저장 방지·가로 넘침 0·UI 겹침 0·콘솔 오류 0 | **314 PASS / 0 FAIL** |
-| 실시간 온라인 (Firebase 모킹, 2인 A·B) | 방 생성(`awards/{code}`, kind `awards`, `saengka/` 미사용) · `?awards=CODE` 자동 입장 · 게스트 `⚙️` 숨김 · presence 닉네임/아바타 · 이동 2초 스로틀 + 280px/s 보간 · 말풍선 · 드링크(주문/75%) · 좌석(A5/B5) · 행사 정보·부문·발표·웰컴 기프트(`allowGiftDownload` + `assets/gift_image` assetref) · 컨페티 트리거 · 방명록 양방향 + 무깜빡임 · 멤버/링크 복사/나가기/코드 재입장 · **한도 초과(resource-exhausted) 친절 안내 + 로컬 모드 자동 폴백** · 콘솔 오류 0 | **53 PASS / 0 FAIL** |
-| 견고성 | localStorage 차단 환경 · indexedDB 없음 환경 · 모든 모달 390 뷰포트 내부/가로 넘침 0 · 서비스 워커 등록/캐시(`?v=1.0` 포함)/오프라인 새로고침 부팅 | **23 PASS / 0 FAIL** |
+| 코어 ×3뷰포트 (`test_core_v20.py`) | **390×844 · 768×1024 · 1280×800** — 로비/테마/언어 · 조이스틱 표시/토글/아날로그 대각 이동(상태 vecX/vecY)·탭·WASD 병행 · 감정표현 8종 문구·통통 바운스(픽셀 변화→정지) · 꽃/토마토 던지기·600ms 쿨타임·포물선→터짐→소멸 · 빠른 바 접기(도크 높이 변화) · 좌석 착석→`📺 무대 보기` 버튼(조이스틱과 겹침 0)→오버레이(Canvas 픽셀·수상 정보)→감정표현/던지기→닫기 · 수상 소감 직접 입력(빈 값 기본 멘트·Enter) · 채팅(패널·배지·무깜빡임 0 mutation·50개 상한) · 관리 5탭(무대 스크린: YouTube 파싱/`youtube-nocookie`+`mute=0`+▶ 힌트, Google Slides 공유→embed 변환/iframe, 이미지 슬라이드 2장≤950KB/◀▶·wrap·맵 스크린 픽셀 변화, Discord 원탭 버튼 `target=_blank rel=noopener`, 잘못된 URL 거절) · `🏆 상 건네기`(부문 선택/직접 입력/금색 컨페티/스크린 플래시/트로피/채팅 공지) · 드링크·기프트·방명록·티켓·포토월·관리 탭 회귀 · 저장 방지 · 가로 넘침 0 · 콘솔 오류 0 | **274 PASS / 0 FAIL** |
+| 실시간 온라인 2인 (`test_online_v20.py`) | **PC 1280×800 호스트 ↔ 모바일 390×844 게스트(Firebase 모킹)** · 모바일 기기 시계 **−120초** 편차 재현 · 초대 링크 자동 입장 · 양방향 presence(시계 오차에도 서로 보임, 2.5초 유지) · **+180초 시계 새 기기**도 정상 · **Canvas 픽셀 crop 전후 비교로 모바일↔PC 양쪽에서 상대가 실제 그려짐 확인** · 퇴장/재입장(owner 유지) · 채팅 `keys.chat` 양방향·안읽음 배지·무깜빡임·50개 상한 · 감정표현 양방향(통통·로컬 수신 시각 6초 만료) · 던지기 양방향 · 직접 입력 수상 소감(PC: 큰 말풍선·연단 자막·컨페티·🏆 배지) · 부문 발표 fx(시계 −120초 모바일에서도 컨페티·스크린 플래시·자막) · 무대 스크린 YouTube→Google Slides→이미지 슬라이드(`assets/slide_0·slide_1` 분리 저장)→Discord 실시간 동기화 · 슬라이드 번호(방장→모바일, **MC→방장 채택**) · **MC 지정/해제**·`🎤 MC` 태그·MC `pushMeta` 차단·⚙️ 숨김 · **MC `🏆 상 건네기`**(대상자 uid-A 선택·부문·메시지 → PC 스크린 플래시·금색 컨페티·대상자 🏆·채팅 🏆 축하 공지·토스트, 직접 입력 부문·무대 전체) · MC 해제 후 권한 회수(버튼 숨김·`doGiveAward` false·`changeSlide` false·guest note) · `resource-exhausted` 폴백 + 로컬 모드 계속 동작 · 콘솔 오류 0 | **85 PASS / 0 FAIL** |
+| 견고성 (`test_robust_v20.py`) | localStorage 차단 환경(감정표현·채팅·관리 저장) · indexedDB 없음(기프트·무대 스크린 저장) · 모든 모달(티켓/음료/기프트/포토월/방명록/관리 5탭+무대 스크린 5종/온라인/수상 소감/상 건네기)·채팅 패널·하단 도크·조이스틱·무대 보기 390 뷰포트 내부 + 가로 넘침 0 · SW 등록·컨트롤러·캐시 `online-awards-awards-v3` `?v=2.0`(구 `?v=1.1` 없음) · 오프라인 새로고침 부팅·맵·감정표현 | **38 PASS / 0 FAIL** |
 
-**합계 390 PASS / 0 FAIL.** 콘솔 에러·경고·pageerror·4xx/5xx 모든 뷰포트에서 0건.
+**합계 397 PASS / 0 FAIL.** (v2.0 로컬 · 모든 뷰포트에서 콘솔 error/warning/pageerror/4xx/5xx 0건 — 임베드 검증 시 외부 요청은 테스트에서 스텁 처리)
 
-스크린샷: `downloads/online-awards-v1-shots/`
-- `01_lobby_390.png` — 로비 (390)
-- `02_stage_full_1280.png` — 무대·스크린·연단·트로피·방명록·포토월 (1280)
-- `03_stage_confetti_390.png` — 연단 수상 소감 말풍선 + 컨페티 + 스포트라이트 (390)
-- `04_ticket_390.png` — VIP 초대권(좌석 B5) (390)
-- `05_drink_and_gift_390.png` — 드링크 도크(아메리카노 100%, 컵 든 캐릭터) + 웰컴 기프트(이미지·원본 저장 버튼) 좌우 합성 (390×2)
-- `06_admin_awards_1280.png` — 주최자 관리 · 시상 부문 탭 (1280)
+### 버그 재현 증거 (v1.1 · `repro_v11.py`)
 
-검증 스크립트: `/workspace/tmp/awards/test_core.py`, `test_online.py`, `test_robust.py`
+같은 모의 브로커에서 **v1.1(직전 커밋) 소스**로 재현한 결과:
 
-### v1.1 검증 (2026-12-29 · 라이브 + 로컬)
-
-- **라이브** `https://ssspsy02.github.io/online-awards/` — Playwright(Chromium headless) 390×844 · 1280×800: **39 PASS / 0 FAIL**
-  - HTTP 200 · `window.Awards.version = '1.1'` · index 태그·실제 로딩 리소스 모두 `?v=1.1`(5개)
-  - 콘솔 error/warning · pageerror · 4xx/5xx · requestfailed **0건**
-  - 가로 넘침 0(문서·본문·모달 내부), 로비 `#lobbyInner` 스크롤 넘침 없음
-  - 로비: 390×844 안내 문구 아래(407px) ↔ 트로피 꼭대기(490px) 간격 **83px, 겹침 없음** · 1280×800 간격 24px, 겹침 없음 · `.lobby-hint` `word-break: keep-all`, 한 줄 유지
-  - VIP 초대권 모달: 390 폭 2줄 균형(`내 이름과 좌석이 찍힌 오늘 밤의` / `초대권 — PNG로 저장해 추억해 보세요`) — `요` 고아 줄바꿈 없음 · 1280 폭 1줄 · `word-break: keep-all` + `text-wrap: balance`
-  - 서비스 워커: 등록·활성(activated)·컨트롤러 O · 캐시 `online-awards-awards-v2` 47개 항목, `?v=1.1` 자산 포함, `?v=1.0` 없음
-- **로컬 회귀** (같은 v1.1 소스, 로컬 서버): 코어 **314 PASS / 0 FAIL**(390·768·1280) · 견고성 **23 PASS / 0 FAIL**(SW `awards-v2` / `?v=1.1` · 오프라인 새로고침 포함)
-- 스크린샷: `downloads/online-awards-v1-1-shots/01_lobby_390.png`, `02_ticket_390.png`
-- 검증 스크립트: `/workspace/tmp/awards-v11/live_verify.py`, `test_core_v11.py`, `test_robust_v11.py`
+| 상황 | v1.1 결과 | v2.0 결과 |
+|---|---|---|
+| 모바일 시계 −120초로 입장 | **PC 호스트가 그 손님을 보지 못함** (`peers 0`, 곧 방장 유령 정리가 삭제) | 서로 보임 (양방향 유지) |
+| 모바일 시계 ±30~120초에서 부문 발표 | **컨페티 0회** (fx 유효시간 `Date.now()-fx.ts` 가 0~20초를 벗어남) | 컨페티·스크린 플래시·연단 자막 정상 |
 
 ---
 
-## 9. 범위 메모
+## 8. 범위 메모
 
-- **v1.1 (2026-12-29)**: 새 공개 저장소 `ssspsy02/online-awards` 생성 → `main` 푸시 → GitHub Pages(`Deploy from a branch` → `main` / `(root)`) 활성화 → https://ssspsy02.github.io/online-awards/ 라이브(`built`). 무료(0원)만 사용했고 Firebase 콘솔 규칙 게시는 하지 않았습니다(사용자가 직접). 기존 `saengka-online` 등 다른 프로젝트 파일·저장소는 수정하지 않았습니다.
-- **v1.0**:
-
-- 이번 작업은 **로컬 완성본 + 검증**까지입니다. GitHub 새 저장소 생성·푸시·Firebase 프로젝트 생성·외부 게시·결제는 하지 않았습니다.
-- Firestore 규칙 게시는 위 3번의 통합 `firestore.rules` 를 콘솔에 붙여넣는 것만으로 완료됩니다(무료 Spark, 결제 없음).
-- 기존 `exports/saengka-online/`, `exports/myroom-coop-pwa/` 등 다른 프로젝트 파일은 수정하지 않았습니다.
+- **v2.0 (2026-12-30)**: 위 6대 업그레이드 + 모바일 상대 안 보임 버그 근본 수정. `?v=2.0` · `CACHE_VERSION='awards-v3'` · `VERSION='2.0'`. 무료(0원)만 사용. 기존 `saengka-online`/`myroom-coop-pwa` 파일·저장소·Firebase 규칙은 수정하지 않았습니다.
+- **v1.1 (2026-12-29)**: 로비 하단 겹침 수정 · VIP 초대권 안내 줄바꿈 정리 · GitHub Pages 라이브.
+- **v1.0**: 로컬 완성본 + 검증 (390 PASS / 0 FAIL).

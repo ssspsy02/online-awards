@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v1.1 — 무료 Firebase 실시간 온라인 (online.js)
+   🏆 온라인 시상식 무대 v2.0 — 무료 Firebase 실시간 온라인 (online.js)
    ------------------------------------------------------------------------
    · 온라인 생카(saengka-online)와 같은 무료 Firebase Spark 프로젝트를 재사용합니다. (0원)
      → 설정 값은 firebase-config.js (window.AWARDS_FIREBASE_CONFIG) — 생카와 동일한 공개 값.
@@ -13,9 +13,19 @@
        ① 접속자 닉네임·아바타·좌표·방향·좌석(seat)·드링크(drink)·말풍선(bubble) — presence 맵
           · 타인 좌표는 앱이 280px/s 로 부드럽게 보간 이동
           · 25초 이상 갱신 없는 유령 자동 정리 (방장이 20초에 한 번만 조용히 삭제)
-       ② 행사 정보·시상 부문·현재 발표 부문·웰컴 기프트(allowGiftDownload 포함) (keys.meta)
+          · v2.0 — 신선도 판정은 '기기 시계(Date.now() 차이)'가 아니라 '내가 그 접속자의
+            값 변화를 마지막으로 목격한 로컬 시각(presenceSeen)' 기준. 휴대폰 시계가
+            PC와 25초 이상 어긋나도 서로가 보인다. 내 presence 가 문서에서 사라지면 자동 복구.
+       ② 행사 정보·시상 부문·현재 발표 부문·웰컴 기프트(allowGiftDownload 포함)·
+          무대 스크린 설정(screen)·MC 명단(mcUids) (keys.meta)
        ③ 축하 방명록 (keys.guestbook · 무깜빡임 병합 적용)
-       ④ 컨페티 트리거 (keys.fx — 방장이 부문을 발표하면 모두의 화면에 폭죽)
+       ④ 채팅·수상 소감·축하 공지 로그 (keys.chat · 최근 50개 · id 합집합 병합)
+       ⑤ 이펙트 이벤트 (keys.fx.<uid> — 접속자마다 자기 슬롯에만 씀)
+          · kind:'award'(부문 발표) · 'reaction'(감정표현 8종) · 'throw'(꽃/토마토 던지기)
+            · 'give'(MC 상 건네기)
+          · v2.0 — 이벤트 유효시간도 원격 ts 대신 로컬 수신 시점 기준(초기 스냅샷은 재생 안 함)
+       ⑥ 슬라이드 번호 (keys.meta.screen.slideIndex — 방장·MC가 부분 업데이트로 동기화)
+       ⑦ 무대 스크린 이미지 슬라이드 (awards/{code}/assets/slide_0.. — 950KB 안전선)
    · 쓰기 한도 보호 (무료 일일 한도 — 생카와 같은 프로젝트 한도를 함께 씀)
        · 이동 좌표: 변화할 때만 · 최소 2초(2000ms) 간격으로만 전송 · 멈추면 1회 최종 좌표 전송
        · presence 쓰기는 항상 2초 스로틀 · 동일 값이면 쓰지 않음 (heartbeat 12초만 강제 ts 갱신)
@@ -39,9 +49,13 @@
   var POS_DEBOUNCE_MS = 2000;        /* 2초 스로틀 */
   var META_DEBOUNCE_MS = 700;
   var GUEST_DEBOUNCE_MS = 400;
+  var CHAT_DEBOUNCE_MS = 350;
   var ASSET_MAX_CHARS = 950000;      /* Firestore 문서 1MB 한도 안전선 (data URL 문자열 길이) */
   var GUEST_MAX = 150;
-  var FX_STALE_MS = 20000;           /* 컨페티 트리거 유효 시간 */
+  var CHAT_MAX = 50;
+  var SLIDE_MAX = 15;
+  var SCREEN_KINDS = ['title', 'youtube', 'gsheet', 'slides', 'discord'];
+  var PRESENCE_RESEND_MIN_MS = 2500;  /* 내 presence 자동 복구 최소 간격 */
   var CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   var CODE_RE = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/;
   var GIFT_ASSET_KEY = 'gift_image';
@@ -63,7 +77,10 @@
     presenceRaw: {},
     roomMetaRaw: null,
     guestRaw: [],
+    chatRaw: [],
     fxRaw: null,
+    roomUpdatedBy: '',
+    presenceSeen: {},
     assets: {},
     myPresence: null,
     lastPos: null,
@@ -135,6 +152,24 @@
       return s;
     }
     return block() + '-' + block();
+  }
+  function trimChat(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    list.forEach(function (m) {
+      if (!m || typeof m !== 'object' || !m.id || !m.text) return;
+      out.push({
+        id: String(m.id).slice(0, 64),
+        kind: ['say', 'speech', 'award'].indexOf(m.kind) >= 0 ? m.kind : 'say',
+        uid: String(m.uid || '').slice(0, 64),
+        nick: String(m.nick || '손님').slice(0, 16),
+        avatar: String(m.avatar || 'nekonin001').slice(0, 24),
+        text: String(m.text || '').slice(0, 140),
+        ts: Number(m.ts) || 0
+      });
+    });
+    if (out.length > CHAT_MAX) out = out.slice(out.length - CHAT_MAX);
+    return out;
   }
   function trimGuestbook(list) {
     if (!Array.isArray(list)) return [];
@@ -209,6 +244,32 @@
         comment: String(a.comment || '').slice(0, 120)
       };
     });
+    /* v2.0 — 무대 스크린(.screen) + 사회자 명단(.mcUids) + 이미지 슬라이드(assets/slide_N) */
+    var sc = (meta.screen && typeof meta.screen === 'object') ? meta.screen : {};
+    var slidesIn = Array.isArray(sc.slides) ? sc.slides.slice(0, SLIDE_MAX) : [];
+    var slidesOut = [];
+    slidesIn.forEach(function (sv) {
+      if (typeof sv !== 'string' || !sv) return;
+      if (sv.indexOf('data:image/') === 0) {
+        if (sv.length <= ASSET_MAX_CHARS) {
+          var skey = 'slide_' + slidesOut.length;
+          assets.push({ key: skey, v: sv });
+          slidesOut.push('assetref:' + skey);
+        }
+      } else if (sv.indexOf('assetref:') === 0) {
+        slidesOut.push(sv);
+      }
+    });
+    var screenOut = {
+      kind: SCREEN_KINDS.indexOf(sc.kind) >= 0 ? sc.kind : 'title',
+      youtubeUrl: String(sc.youtubeUrl || '').slice(0, 300),
+      youtubeId: String(sc.youtubeId || '').slice(0, 32),
+      gsheetUrl: String(sc.gsheetUrl || '').slice(0, 400),
+      discordUrl: String(sc.discordUrl || '').slice(0, 300),
+      slides: slidesOut,
+      slideIndex: Math.max(0, Math.min(SLIDE_MAX - 1, Math.round(Number(sc.slideIndex) || 0)))
+    };
+    var mcUids = (Array.isArray(meta.mcUids) ? meta.mcUids : []).slice(0, 20).map(function (u) { return String(u || '').slice(0, 64); }).filter(function (u) { return !!u; });
     var small = {
       title: String(meta.title || '').slice(0, 60),
       subtitle: String(meta.subtitle || '').slice(0, 120),
@@ -216,27 +277,42 @@
       screenLine: String(meta.screenLine || '').slice(0, 80),
       currentAward: Math.max(0, Math.min(999, Math.round(Number(meta.currentAward) || 0))),
       awards: awards,
-      gift: giftOut
+      gift: giftOut,
+      screen: screenOut,
+      mcUids: mcUids
     };
     return { small: small, assets: assets };
   }
   function resolveMeta(small, assetMap) {
     var out;
     try { out = JSON.parse(JSON.stringify(small || {})); } catch (e) { out = {}; }
-    if (out.gift && typeof out.gift === 'object' && typeof out.gift.image === 'string' && out.gift.image.indexOf('assetref:') === 0) {
-      var k = out.gift.image.slice(9);
-      out.gift.image = (assetMap && typeof assetMap[k] === 'string') ? assetMap[k] : '';
+    function res(v) {
+      if (typeof v === 'string' && v.indexOf('assetref:') === 0) {
+        var k = v.slice(9);
+        return (assetMap && typeof assetMap[k] === 'string') ? assetMap[k] : '';
+      }
+      return v;
+    }
+    if (out.gift && typeof out.gift === 'object') out.gift.image = res(out.gift.image);
+    if (out.screen && typeof out.screen === 'object' && Array.isArray(out.screen.slides)) {
+      out.screen.slides = out.screen.slides.map(res);
     }
     return out;
   }
-  function assetSig(v) { return hashStr(v.length + ':' + v.slice(0, 32) + v.slice(-32)); }
-  function assetsFingerprint(small) {
+  function assetSig(v) { v = String(v); return hashStr(v.length + ':' + v.slice(0, 32) + v.slice(-32)); }
+  function assetKeysOf(small) {
+    var keys = [];
     var g = small && small.gift;
-    if (g && typeof g.image === 'string' && g.image.indexOf('assetref:') === 0) {
-      var k = g.image.slice(9), v = state.assets[k];
+    if (g && typeof g.image === 'string' && g.image.indexOf('assetref:') === 0) keys.push(g.image.slice(9));
+    var sc = small && small.screen;
+    if (sc && Array.isArray(sc.slides)) sc.slides.forEach(function (v) { if (typeof v === 'string' && v.indexOf('assetref:') === 0) keys.push(v.slice(9)); });
+    return keys;
+  }
+  function assetsFingerprint(small) {
+    return assetKeysOf(small).map(function (k) {
+      var v = state.assets[k];
       return k + '=' + (typeof v === 'string' ? assetSig(v) : '∅');
-    }
-    return '';
+    }).join(',');
   }
   function metaSig(small) {
     var s = '';
@@ -415,8 +491,10 @@
       uid: fb.uid, db: fb.db, code: code, roomRef: roomRef,
       assetsCol: roomRef.collection('assets'),
       unsubs: [], joined: true, owner: '', listenFail: 0,
-      lastMetaSig: '', lastGuestSig: '', lastFxId: '', initialFxDone: false,
+      lastMetaSig: '', lastGuestSig: '', lastChatSig: '',
+      fxSeen: {}, fxInitDone: false, lastAdoptedSlide: -1,
       metaTimer: null, guestTimer: null, posTimer: null, heartbeat: null,
+      chatTimer: null, pendingChat: null,
       pendingMeta: null, pendingGuest: null, lastPruneAt: 0, applyTimer: null,
       uploadedSig: {}, creating: !!(opts && opts.created)
     };
@@ -427,7 +505,8 @@
     }
     state.assets = {};
     state.peers = [];
-    state.roomMetaRaw = null; state.guestRaw = []; state.fxRaw = null; state.presenceRaw = {};
+    state.roomMetaRaw = null; state.guestRaw = []; state.chatRaw = []; state.fxRaw = null; state.presenceRaw = {};
+    state.presenceSeen = {}; state.roomUpdatedBy = '';
     state.myPresence = currentPresencePayload();
     try {
       sess.unsubs.push(sess.roomRef.onSnapshot(onRoomSnap, onListenErr));
@@ -446,10 +525,10 @@
     if (!sess) return;
     try { sess.unsubs.forEach(function (u) { try { u(); } catch (e) {} }); } catch (e) {}
     if (sess.heartbeat) clearInterval(sess.heartbeat);
-    ['metaTimer', 'guestTimer', 'posTimer', 'applyTimer'].forEach(function (k) { if (sess[k]) { clearTimeout(sess[k]); sess[k] = null; } });
+    ['metaTimer', 'guestTimer', 'posTimer', 'applyTimer', 'chatTimer'].forEach(function (k) { if (sess[k]) { clearTimeout(sess[k]); sess[k] = null; } });
     sess = null;
     if (!keepState) {
-      state.peers = []; state.presenceRaw = {}; state.roomMetaRaw = null; state.guestRaw = []; state.fxRaw = null; state.assets = {};
+      state.peers = []; state.presenceRaw = {}; state.presenceSeen = {}; state.roomMetaRaw = null; state.guestRaw = []; state.chatRaw = []; state.fxRaw = null; state.assets = {}; state.roomUpdatedBy = '';
       state.lastSentPresenceKey = '';
       state.lastPresenceSentAt = 0;
     }
@@ -486,7 +565,9 @@
     if (keys.owner) sess.owner = String(keys.owner);
     if (sess.creating && !keys.owner) sess.owner = sess.uid;
     state.roomMetaRaw = (keys.meta && typeof keys.meta === 'object') ? keys.meta : state.roomMetaRaw;
+    state.roomUpdatedBy = data.updatedBy ? String(data.updatedBy) : '';
     state.guestRaw = Array.isArray(keys.guestbook) ? keys.guestbook : [];
+    state.chatRaw = trimChat(keys.chat || []);
     state.presenceRaw = (keys.presence && typeof keys.presence === 'object') ? keys.presence : {};
     state.fxRaw = (keys.fx && typeof keys.fx === 'object') ? keys.fx : null;
     sess.listenFail = 0;
@@ -554,19 +635,39 @@
       sess.lastGuestSig = gsig;
       try { if (hooks.applyGuestbook) hooks.applyGuestbook(trimGuestbook(state.guestRaw || [])); } catch (e) { console.warn('[awards-online] applyGuestbook', e); }
     }
-    /* ③ 컨페티 트리거 */
-    var fx = state.fxRaw;
-    if (fx && fx.id) {
-      if (!sess.initialFxDone) { sess.initialFxDone = true; sess.lastFxId = String(fx.id); }
-      else if (String(fx.id) !== sess.lastFxId) {
-        sess.lastFxId = String(fx.id);
-        var age = Date.now() - (Number(fx.ts) || 0);
-        if (age >= 0 && age <= FX_STALE_MS) {
-          try { if (hooks.applyFx) hooks.applyFx(fx); } catch (e) { console.warn('[awards-online] applyFx', e); }
-        }
+    /* ③ 이펙트 이벤트 (keys.fx.<uid> — 접속자별 슬롯)
+       · 원격 ts 유효시간 비교를 쓰지 않는다(기기 시계 오차로 휴대폰에서 통째로 무시되던 문제).
+       · 첫 스냅샷에 이미 있던 이벤트는 재생하지 않고 '본 것'으로만 표시,
+         그 뒤 새 id 가 들어오면 로컬 수신 즉시 실행한다. */
+    var fxMap = (state.fxRaw && typeof state.fxRaw === 'object') ? state.fxRaw : {};
+    var firstFx = !sess.fxInitDone;
+    Object.keys(fxMap).forEach(function (u) {
+      var f = fxMap[u];
+      if (!f || typeof f !== 'object' || !f.id) return;
+      var fid = String(f.id);
+      if (firstFx) { sess.fxSeen[u] = fid; return; }
+      if (sess.fxSeen[u] !== fid) {
+        sess.fxSeen[u] = fid;
+        var out = {};
+        for (var k in f) if (Object.prototype.hasOwnProperty.call(f, k)) out[k] = f[k];
+        out.id = fid; out._by = u;
+        try { if (hooks.applyFx) hooks.applyFx(out); } catch (e) { console.warn('[awards-online] applyFx', e); }
       }
-    } else if (!sess.initialFxDone) {
-      sess.initialFxDone = true;
+    });
+    if (firstFx) sess.fxInitDone = true;
+    /* ④ 채팅·수상 소감·축하 공지 로그 (keys.chat) */
+    var csig = safeJsonSig(state.chatRaw);
+    if (csig !== sess.lastChatSig) {
+      sess.lastChatSig = csig;
+      try { if (hooks.applyChat) hooks.applyChat(trimChat(state.chatRaw)); } catch (e) { console.warn('[awards-online] applyChat', e); }
+    }
+    /* ⑤ 방장(호스트)도 MC 가 바꾼 슬라이드 번호를 채택 (keys.meta.screen.slideIndex 부분 업데이트) */
+    if (isHostOrOpen() && sess.uid && state.roomUpdatedBy && state.roomUpdatedBy !== sess.uid && state.roomMetaRaw && state.roomMetaRaw.screen) {
+      var rs = Math.max(0, Math.round(Number(state.roomMetaRaw.screen.slideIndex) || 0));
+      if (rs !== sess.lastAdoptedSlide) {
+        sess.lastAdoptedSlide = rs;
+        try { if (hooks.applySlide) hooks.applySlide(rs); } catch (e) { console.warn('[awards-online] applySlide', e); }
+      }
     }
   }
 
@@ -646,11 +747,54 @@
     }, GUEST_DEBOUNCE_MS);
   }
 
-  /* ── 컨페티 트리거 (keys.fx) ── */
+  /* ── 이펙트 이벤트 (keys.fx.<uid> — 내 슬롯에만 씀: 동시 반응·던지기가 서로 덮어쓰지 않음) ── */
   function triggerFx(fx) {
     if (!sess || !sess.joined || !fx) return;
     var s = sess;
-    withTimeout(s.roomRef.update({ 'keys.fx': fx, updatedBy: s.uid, updatedAt: Date.now() }), REQ_TIMEOUT_MS, 'online.errTimeout')
+    var patch = {};
+    patch['keys.fx.' + s.uid] = fx;
+    patch.updatedBy = s.uid; patch.updatedAt = Date.now();
+    if (fx.id) sess.fxSeen[s.uid] = String(fx.id);
+    withTimeout(s.roomRef.update(patch), REQ_TIMEOUT_MS, 'online.errTimeout')
+      .catch(function (err) {
+        if (sess !== s) return;
+        if (isQuotaErr(err)) { failHard(err); return; }
+        setError(errText(err), false); renderUI();
+      });
+  }
+
+  /* ── 채팅 로그 쓰기 (keys.chat · 350ms 디바운스 · id 기준 합집합은 앱이 처리) ── */
+  function pushChat(list) {
+    if (!sess || !sess.joined) return;
+    sess.pendingChat = trimChat(list);
+    if (sess.chatTimer) clearTimeout(sess.chatTimer);
+    sess.chatTimer = setTimeout(function () {
+      if (!sess) return;
+      sess.chatTimer = null;
+      var arr = sess.pendingChat; sess.pendingChat = null;
+      var sig = safeJsonSig(arr);
+      if (sig === sess.lastChatSig) return;
+      var s = sess;
+      s.lastChatSig = sig;
+      withTimeout(s.roomRef.update({ 'keys.chat': arr, updatedBy: s.uid, updatedAt: Date.now() }), REQ_TIMEOUT_MS, 'online.errTimeout')
+        .catch(function (err) {
+          if (sess !== s) return;
+          s.lastChatSig = '';
+          if (isQuotaErr(err)) { failHard(err); return; }
+          setError(errText(err), false); renderUI();
+          notify(T('online.sendFail') + ' — ' + errText(err), 3800);
+        });
+    }, CHAT_DEBOUNCE_MS);
+  }
+
+  /* ── 슬라이드 번호 동기화 (방장·MC 전용 · keys.meta.screen.slideIndex 부분 업데이트) ── */
+  function setSlideIndex(n) {
+    if (!sess || !sess.joined) return;
+    var idx = Math.max(0, Math.min(SLIDE_MAX - 1, Math.round(Number(n) || 0)));
+    var mc = (state.roomMetaRaw && Array.isArray(state.roomMetaRaw.mcUids)) ? state.roomMetaRaw.mcUids : [];
+    if (!isHostOrOpen() && mc.indexOf(sess.uid) < 0) return;
+    var s = sess;
+    withTimeout(s.roomRef.update({ 'keys.meta.screen.slideIndex': idx, updatedBy: s.uid, updatedAt: Date.now() }), REQ_TIMEOUT_MS, 'online.errTimeout')
       .catch(function (err) {
         if (sess !== s) return;
         if (isQuotaErr(err)) { failHard(err); return; }
@@ -734,18 +878,31 @@
     }, wait);
   }
   function refreshMe() { requestPresence(); }
+  /* v2.0 — 신선도 판정은 '원격 ts 와 내 Date.now() 의 차이'가 아니라
+     '그 접속자의 presence 값이 마지막으로 바뀐 걸 내가 목격한 로컬 시각(presenceSeen.at)' 기준.
+     → 휴대폰 시계가 PC와 25초 이상 어긋나도(앞서든 뒤서든) 상대가 사라지지 않는다. */
+  function presenceEntrySig(p) {
+    try {
+      return JSON.stringify([p.nick, p.avatar, p.x, p.y, p.dir, p.seat, p.drink && p.drink.id, p.drink && p.drink.pct, p.bubble, p.bubbleAt, p.ts]);
+    } catch (e) { return 'e'; }
+  }
   function updatePeersFromPresence() {
     var now = Date.now();
     var pres = state.presenceRaw || {};
     var meUid = sess ? sess.uid : '';
     var list = [];
     var stale = [];
+    var seen = state.presenceSeen;
+    Object.keys(seen).forEach(function (u) { if (!pres[u]) delete seen[u]; });
     Object.keys(pres).forEach(function (uid) {
       var p = pres[uid];
       if (!p || typeof p !== 'object') return;
       var ts = Number(p.ts) || 0;
-      if (uid === meUid) { if (now - ts > STALE_MS) stale.push(uid); return; }
-      if (now - ts > STALE_MS) { stale.push(uid); return; }
+      var sig = presenceEntrySig(p);
+      var rec = seen[uid];
+      if (!rec || rec.sig !== sig) { rec = seen[uid] = { sig: sig, at: now }; }
+      if (now - rec.at > STALE_MS) { if (uid !== meUid) stale.push(uid); return; }
+      if (uid === meUid) return;
       var drink = null;
       if (p.drink && typeof p.drink === 'object' && p.drink.id) {
         drink = { id: String(p.drink.id).slice(0, 24), pct: Math.max(0, Math.min(100, Math.round(Number(p.drink.pct) || 0))) };
@@ -760,13 +917,18 @@
         drink: drink,
         bubble: String(p.bubble == null ? '' : p.bubble).slice(0, 60),
         bubbleAt: Number(p.bubbleAt) || 0,
-        ts: ts, isMe: false
+        ts: ts, seenAt: rec.at, isMe: false
       });
     });
-    list.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    list.sort(function (a, b) { return (b.seenAt || 0) - (a.seenAt || 0); });
     if (list.length > MAX_PLAYERS - 1) list = list.slice(0, MAX_PLAYERS - 1);
     state.peers = list;
     if (hooks.onPeers) { try { hooks.onPeers(list); } catch (e) {} }
+    /* 자가 복구: 내 presence 가 방 문서에서 사라졌으면(다른 기기의 시계 오차로 정리됐거나 숨김 처리 등)
+       곧바로 다시 올린다. 쓰기 폭주를 막기 위해 최소 2.5초 간격. */
+    if (sess && sess.joined && meUid && !pres[meUid]) {
+      if (Date.now() - (state.lastPresenceSentAt || 0) > PRESENCE_RESEND_MIN_MS) sendPresenceNow(true);
+    }
     /* 25초 이상 갱신 없는 유령 접속자 자동 정리 — 방장이 20초에 한 번만 조용히 삭제 */
     if (sess && sess.joined && sess.owner === sess.uid && stale.length && (Date.now() - sess.lastPruneAt) > 20000 &&
         window.firebase && window.firebase.firestore && window.firebase.firestore.FieldValue) {
@@ -788,6 +950,7 @@
       code: sess ? sess.code : '',
       owner: sess ? sess.owner : '',
       uid: sess ? sess.uid : '',
+      updatedBy: state.roomUpdatedBy || '',
       connecting: state.connecting,
       error: state.error,
       errorQuota: !!state.errorQuota,
@@ -849,7 +1012,9 @@
     leaveRoom: leaveRoom,
     pushMeta: pushMeta,
     pushGuestbook: pushGuestbook,
+    pushChat: pushChat,
     triggerFx: triggerFx,
+    setSlideIndex: setSlideIndex,
     updatePos: updatePos,
     refreshMe: refreshMe,
     requestPresence: requestPresence,

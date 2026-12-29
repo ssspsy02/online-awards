@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>온라인 시상식 무대 · ONLINE AWARDS</title>
-  <meta name="description" content="온라인 시상식 무대 — 레드카펫 입장, 시상식 무대와 관객석, 웰컴 드링크 바, 웰컴 기프트 데스크, 포토월, 축하 방명록, VIP 초대권까지 함께 즐기는 도트 시상식 웹앱">
+  <meta name="description" content="온라인 시상식 무대 v2.0 — 레드카펫 입장, 시상식 무대와 관객석, 가상 조이스틱, 무대 보기(YouTube·PPT·Discord), 채팅·감정표현·꽃/토마토 던지기, MC 상 건네기까지 함께 즐기는 도트 시상식 웹앱">
   <meta name="theme-color" content="#141026">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,12 +13,12 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-  <!-- v1.1 · 버전 쿼리(?v=1.1)로 HTML·JS·CSS 버전 엇갈림 방지 -->
-  <link rel="stylesheet" href="./styles.css?v=1.1">
-  <script src="./firebase-config.js?v=1.1" defer></script>
-  <script src="./i18n.js?v=1.1" defer></script>
-  <script src="./online.js?v=1.1" defer></script>
-  <script src="./app.js?v=1.1" defer></script>
+  <!-- v2.0 · 버전 쿼리(?v=2.0)로 HTML·JS·CSS 버전 엇갈림 방지 -->
+  <link rel="stylesheet" href="./styles.css?v=2.0">
+  <script src="./firebase-config.js?v=2.0" defer></script>
+  <script src="./i18n.js?v=2.0" defer></script>
+  <script src="./online.js?v=2.0" defer></script>
+  <script src="./app.js?v=2.0" defer></script>
 </head>
 <body class="awards-protect">
 
@@ -61,12 +61,23 @@
         <button id="langBtn" class="hud-btn" type="button" aria-label="언어 바꾸기" title="언어 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🌐</span></button>
         <button id="onlineBtn" class="hud-btn" type="button" aria-label="실시간 온라인 · 함께 즐기기" title="실시간 온라인 · 함께 즐기기" aria-haspopup="dialog"><span aria-hidden="true">👥</span><span id="onlineBadge" class="hud-badge hidden" aria-hidden="true"></span></button>
         <button id="ticketBtn" class="hud-btn" type="button" aria-label="VIP 초대권" title="VIP 초대권"><span aria-hidden="true">🎟️</span></button>
+        <button id="giveBtn" class="hud-btn hud-give hidden" type="button" aria-label="상 건네기" title="상 건네기" aria-haspopup="dialog"><span aria-hidden="true">🏆</span></button>
         <button id="adminBtn" class="hud-btn" type="button" aria-label="주최자 관리" title="주최자 관리"><span aria-hidden="true">⚙️</span></button>
       </div>
     </header>
 
     <div id="ctxWrap" class="ctx-wrap hidden">
       <button id="ctxBtn" class="ctx-btn" type="button"></button>
+      <button id="stageViewBtn" class="ctx-btn ctx-btn-alt hidden" type="button">📺 <span data-i18n="stageView.title">무대 보기</span></button>
+    </div>
+
+    <!-- 모바일 가상 조이스틱 (좌하단 · 토글 가능) -->
+    <div id="joyWrap" class="joy-wrap hidden">
+      <button id="joyToggle" class="joy-toggle" type="button" aria-label="조이스틱 숨기기/보이기" title="조이스틱 숨기기/보이기">🎮</button>
+      <div id="joyBase" class="joy-base" aria-label="가상 조이스틱">
+        <div class="joy-ring" aria-hidden="true"></div>
+        <div id="joyKnob" class="joy-knob" aria-hidden="true"></div>
+      </div>
     </div>
 
     <div id="drinkDock" class="drink-dock hidden" aria-live="off">
@@ -80,11 +91,65 @@
       <button id="reorderBtn" class="mini-btn ghost" type="button" data-i18n="drink.reorder">다시 주문</button>
     </div>
 
-    <div class="hud-bottom">
-      <form id="chatForm" class="chat-form" autocomplete="off">
-        <input id="chatInput" type="text" maxlength="80" placeholder="말풍선 보내기…" data-i18n-ph="chat.ph" aria-label="말풍선 입력">
-        <button type="submit" class="chat-send" id="chatSend"><span data-i18n="chat.send">말하기</span></button>
-      </form>
+    <div class="hud-bottom" id="hudBottom">
+      <div id="quickBar" class="quick-bar">
+        <div class="qb-row qb-react" id="reactionBar" role="group" aria-label="빠른 감정표현"></div>
+        <div class="qb-row qb-throw">
+          <button type="button" class="throw-btn throw-flower" id="throwFlowerBtn" data-throw="flower">💐 꽃 던지기</button>
+          <button type="button" class="throw-btn throw-tomato" id="throwTomatoBtn" data-throw="tomato">🍅 토마토 던지기</button>
+        </div>
+      </div>
+      <div class="chat-row">
+        <button id="chatToggleBtn" class="dock-btn" type="button" aria-label="채팅 패널" aria-expanded="false" aria-controls="chatPanel">💬<span id="chatUnread" class="dock-badge hidden" aria-hidden="true">0</span></button>
+        <form id="chatForm" class="chat-form" autocomplete="off">
+          <input id="chatInput" type="text" maxlength="80" placeholder="말풍선 보내기…" data-i18n-ph="chat.ph" aria-label="말풍선 입력">
+          <button type="submit" class="chat-send" id="chatSend"><span data-i18n="chat.send">말하기</span></button>
+        </form>
+        <button id="quickToggleBtn" class="dock-btn" type="button" aria-label="감정표현 바 접기/펼치기" aria-expanded="true" aria-controls="quickBar">😊</button>
+      </div>
+    </div>
+
+    <section id="chatPanel" class="chat-panel hidden" aria-label="채팅 기록">
+      <header class="chat-panel-head">
+        <span class="chat-panel-title">💬 채팅 <span id="chatCount" class="chat-count"></span></span>
+        <button type="button" id="chatPanelClose" class="chat-close" aria-label="채팅 닫기">✕</button>
+      </header>
+      <div id="chatList" class="chat-list" aria-live="off"></div>
+      <p class="chat-panel-hint">최근 50개까지 표시 · 아래 입력창으로 말하기</p>
+    </section>
+  </section>
+
+  <!-- ══════════ 무대 보기 오버레이 (좌석 착석 시) ══════════ -->
+  <section id="stageView" class="stage-view hidden" role="dialog" aria-modal="true" aria-label="무대 보기">
+    <div class="sv-top">
+      <span class="sv-title">📺 <span data-i18n="stageView.title">무대 보기</span></span>
+      <button type="button" id="stageViewClose" class="btn sm primary">무대 보기 닫기</button>
+    </div>
+    <div class="sv-scroll" id="svScroll">
+      <div class="sv-stage-wrap" id="svStageWrap">
+        <canvas id="stageCanvas" aria-label="무대 대형 스크린"></canvas>
+      </div>
+      <div id="svMedia" class="sv-media hidden"></div>
+      <div class="sv-award" id="svAward">
+        <span class="sv-award-label">🏆 <span data-i18n="stageView.now">현재 발표 중</span></span>
+        <b id="svAwardName">—</b>
+        <span id="svAwardWinner" class="sv-award-winner"></span>
+        <span id="svAwardComment" class="sv-award-comment"></span>
+      </div>
+      <div class="sv-slides hidden" id="svSlides">
+        <button type="button" class="btn sm" id="svPrev">◀ 이전</button>
+        <span id="svSlideNum" class="sv-slide-num">1 / 1</span>
+        <button type="button" class="btn sm" id="svNext">다음 ▶</button>
+      </div>
+      <p class="sv-slide-note hidden" id="svSlideNote"></p>
+      <div class="sv-quick">
+        <div class="qb-row qb-react" id="svReactionBar" role="group" aria-label="빠른 감정표현"></div>
+        <div class="qb-row qb-throw">
+          <button type="button" class="throw-btn throw-flower" data-throw="flower">💐 꽃 던지기</button>
+          <button type="button" class="throw-btn throw-tomato" data-throw="tomato">🍅 토마토 던지기</button>
+          <button type="button" class="btn sm primary hidden" id="svGiveBtn">🏆 상 건네기</button>
+        </div>
+      </div>
     </div>
   </section>
 
