@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>온라인 시상식 무대 · ONLINE AWARDS</title>
-  <meta name="description" content="온라인 시상식 무대 v2.1 — 레드카펫 입장, 시상식 무대와 관객석, 가상 조이스틱, 무대 보기(YouTube·PPT·Discord), 채팅·감정표현·꽃/토마토 던지기, MC 상 건네기, Web Audio 합성 효과음(🔊/🔇)까지 함께 즐기는 도트 시상식 웹앱">
+  <meta name="description" content="온라인 시상식 무대 v2.2 — 레드카펫 입장, 시상식 무대와 관객석, 가상 조이스틱, 무대 보기(YouTube·PPT·Discord), 채팅·감정표현·꽃/토마토 던지기, MC 상 건네기, Web Audio 합성 효과음(🔊/🔇), 내장 배경음악(🎵 BGM 반복재생)까지 함께 즐기는 도트 시상식 웹앱">
   <meta name="theme-color" content="#141026">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,12 +13,12 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-  <!-- v2.1 · 버전 쿼리(?v=2.1)로 HTML·JS·CSS 버전 엇갈림 방지 -->
-  <link rel="stylesheet" href="./styles.css?v=2.1">
-  <script src="./firebase-config.js?v=2.1" defer></script>
-  <script src="./i18n.js?v=2.1" defer></script>
-  <script src="./online.js?v=2.1" defer></script>
-  <script src="./app.js?v=2.1" defer></script>
+  <!-- v2.2 · 버전 쿼리(?v=2.2)로 HTML·JS·CSS 버전 엇갈림 방지 -->
+  <link rel="stylesheet" href="./styles.css?v=2.2">
+  <script src="./firebase-config.js?v=2.2" defer></script>
+  <script src="./i18n.js?v=2.2" defer></script>
+  <script src="./online.js?v=2.2" defer></script>
+  <script src="./app.js?v=2.2" defer></script>
 </head>
 <body class="awards-protect">
 
@@ -44,6 +44,7 @@
     <footer class="lobby-credits">
       <p><span data-i18n="credit.charLabel">Character</span>: <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-nekonin" target="_blank" rel="noopener noreferrer">ぴぽや (Pipoya)</a> · PIPOYA FREE RPG Character Sprites NEKONIN</p>
       <p><span data-i18n="credit.fontLabel">Font</span>: <a href="https://quiple.dev/galmuri" target="_blank" rel="noopener noreferrer">Galmuri</a> (갈무리) · © quiple</p>
+      <p><span data-i18n="credit.bgmLabel">BGM</span>: <a href="https://youtu.be/Zg9N0aG4MNc" target="_blank" rel="noopener noreferrer">Soon's BGM (길순의 방송BGM)</a> · <span data-i18n="credit.bgmTitle">시상식 BGM (방송용/저작권 없는 BGM)</span></p>
     </footer>
   </section>
 
@@ -60,6 +61,7 @@
         <button id="themeBtn" class="hud-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🎨</span></button>
         <button id="langBtn" class="hud-btn" type="button" aria-label="언어 바꾸기" title="언어 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🌐</span></button>
         <button id="sfxBtn" class="hud-btn hud-sfx" type="button" aria-label="효과음 켜기/끄기" title="효과음 켜짐 · 눌러서 끄기" aria-pressed="true" data-sfx-on="1"><span id="sfxIcon" aria-hidden="true">🔊</span></button>
+        <button id="bgmBtn" class="hud-btn hud-bgm" type="button" aria-label="배경음악 켜기/끄기" title="🎵 BGM 켜짐 · 눌러서 끄기" aria-pressed="true" data-bgm-on="1" data-bgm-playing="0"><span id="bgmIcon" aria-hidden="true">🎵</span><span id="bgmDot" class="bgm-dot" aria-hidden="true"></span></button>
         <button id="onlineBtn" class="hud-btn" type="button" aria-label="실시간 온라인 · 함께 즐기기" title="실시간 온라인 · 함께 즐기기" aria-haspopup="dialog"><span aria-hidden="true">👥</span><span id="onlineBadge" class="hud-badge hidden" aria-hidden="true"></span></button>
         <button id="ticketBtn" class="hud-btn" type="button" aria-label="VIP 초대권" title="VIP 초대권"><span aria-hidden="true">🎟️</span></button>
         <button id="giveBtn" class="hud-btn hud-give hidden" type="button" aria-label="상 건네기" title="상 건네기" aria-haspopup="dialog"><span aria-hidden="true">🏆</span></button>
@@ -67,15 +69,18 @@
       </div>
     </header>
 
-    <!-- v2.1 — 유튜브 미니 BGM 바 (무대 보기 닫고 맵을 걸어 다닐 때도 재생 유지 · 접기/닫기 · 상단 HUD 바로 아래) -->
+    <!-- v2.2 — 유튜브 미니 플레이어 (생카 스타일: 큰 16:9 iframe 그대로 노출 + 1줄 컨트롤 바 · 접기/크게 보기/닫기 · 상단 HUD 아래 왼쪽) -->
     <div id="bgmBar" class="bgm-bar hidden" role="region" aria-label="유튜브 미니 플레이어">
-      <div class="bgm-pip" id="bgmPip">
-        <iframe id="bgmFrame" class="bgm-frame" title="YouTube 미니 플레이어" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" tabindex="-1"></iframe>
-        <span id="bgmPlayHint" class="bgm-hint" data-i18n="bgm.hint" aria-hidden="true">▶ 한 번 눌러 재생</span>
+      <div class="bgm-screen" id="bgmPip">
+        <iframe id="bgmFrame" class="bgm-frame" title="YouTube 미니 플레이어" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>
       </div>
-      <span class="bgm-label" id="bgmLabel">🎵 유튜브 미니 플레이어</span>
-      <button id="bgmToggleBtn" class="bgm-btn" type="button" aria-label="미니 플레이어 접기/펼치기" title="접기/펼치기" aria-expanded="true">▾</button>
-      <button id="bgmCloseBtn" class="bgm-btn" type="button" aria-label="미니 플레이어 닫기" title="닫기">✕</button>
+      <div class="bgm-bar-row">
+        <span class="bgm-label" id="bgmLabel">🎵 유튜브 스크린</span>
+        <button id="bgmToggleBtn" class="bgm-btn" type="button" aria-label="미니 플레이어 접기/펼치기" title="접기/펼치기" aria-expanded="true">▴</button>
+        <button id="bgmPopBtn" class="bgm-btn" type="button" aria-label="크게 보기" title="크게 보기">↗</button>
+        <button id="bgmCloseBtn" class="bgm-btn danger" type="button" aria-label="미니 플레이어 닫기" title="닫기">✕</button>
+      </div>
+      <span id="bgmPlayHint" class="bgm-hint" data-i18n="bgm.hint">▶ 영상의 빨간 ▶ 버튼을 한 번 눌러 재생</span>
     </div>
 
     <div id="ctxWrap" class="ctx-wrap hidden">
@@ -187,6 +192,11 @@
     <div class="modal-backdrop" id="modalBackdrop"></div>
     <div id="modalPanel" class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></div>
   </div>
+
+  <!-- v2.2 — 내장 배경음악 (3분 40초 · 끝나면 끊김 없이 loop 반복 · preload="none" → 첫 재생 때 온디맨드 스트리밍, SW pre-cache 제외) -->
+  <audio id="bgmAudio" src="./assets/bgm.m4a" loop preload="none" playsinline></audio>
+  <!-- v2.2 — 🥁 두구두구 발표용 실제 드럼롤 SFX (사용자 제공 MP3 · 5.95초 · 141KB · 실패 시 합성 드럼롤로 폴백) -->
+  <audio id="drumAudio" src="./assets/drumroll.mp3" preload="none" playsinline></audio>
 
   <noscript>
     <p class="noscript">이 시상식은 JavaScript가 필요합니다. 브라우저에서 JavaScript를 켜 주세요.</p>

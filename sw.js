@@ -1,29 +1,34 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.1 / cache awards-v4
+   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.2 / cache awards-v5
    · HTML·JS·CSS·JSON 요청은 network-first (오프라인/실패 시에만 캐시 폴백)
      → index.html 은 새 버전인데 app.js/styles.css/i18n.js/online.js 는 옛 캐시가
        섞여 실행되는 '버전 엇갈림' 차단. 등록 시 updateViaCache:'none'.
    · 이미지·폰트만 cache-first
+   · v2.2 — 내장 BGM(assets/bgm.m4a)은 pre-cache 에 넣지 않고, SW 가 가로채지도 않음
+     (브라우저가 Range 206 온디맨드 스트리밍/HTTP 캐시로 직접 처리 — 초기 로딩 지연 0)
+     · 🥁 두구두구 SFX(assets/drumroll.mp3 · 141KB)는 pre-cache 에 포함(오프라인도 재생) · 캐시 우선
+     · Range(206) 부분 응답은 cache.put 하지 않음(200 전체 응답만 저장)
    · 모든 경로는 상대 경로('./') — 하위 경로(/online-awards/) 배포에서도 안전
-   · index.html 이 ./styles.css?v=2.1 · ./i18n.js?v=2.1 · ./firebase-config.js?v=2.1 ·
-     ./online.js?v=2.1 · ./app.js?v=2.1 로 요청 → CORE_ASSETS 도 같은 ?v=2.1 URL 로
+   · index.html 이 ./styles.css?v=2.2 · ./i18n.js?v=2.2 · ./firebase-config.js?v=2.2 ·
+     ./online.js?v=2.2 · ./app.js?v=2.2 로 요청 → CORE_ASSETS 도 같은 ?v=2.2 URL 로
      precache, 오프라인 매치는 ignoreSearch 로 안전 폴백
    ════════════════════════════════════════════════════════════════════════ */
-var CACHE_VERSION = 'awards-v4';
+var CACHE_VERSION = 'awards-v5';
 var CACHE_NAME = 'online-awards-' + CACHE_VERSION;
 
 var CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.1',
-  './i18n.js?v=2.1',
-  './firebase-config.js?v=2.1',
-  './online.js?v=2.1',
-  './app.js?v=2.1',
+  './styles.css?v=2.2',
+  './i18n.js?v=2.2',
+  './firebase-config.js?v=2.2',
+  './online.js?v=2.2',
+  './app.js?v=2.2',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
   './apple-touch-icon.png',
+  './assets/drumroll.mp3',
   './assets/fonts/Galmuri11.woff2',
   './assets/fonts/Galmuri11-Bold.woff2',
   './assets/fonts/Galmuri9.woff2',
@@ -89,6 +94,11 @@ self.addEventListener('fetch', function (event) {
   try { url = new URL(req.url); } catch (e) { return; }
   if (url.origin !== self.location.origin) return;
 
+  /* v2.2 — 내장 BGM(assets/bgm.m4a) 등 대용량 오디오: Range(206) 응답은 Cache API 에 저장할 수 없고
+     초기 pre-cache 대상도 아니므로 SW 가 가로채지 않고 브라우저가 직접 스트리밍/HTTP 캐시
+     (작은 두구두구 SFX assets/drumroll.mp3 는 pre-cache 후 아래 캐시 우선 경로로 제공) */
+  if (/\.(?:m4a|ogg|wav|aac|flac)$/i.test(url.pathname)) return;
+
   var isNavigate = req.mode === 'navigate';
   var isHtml = isNavigate || /\.html?$/i.test(url.pathname) || /\/$/.test(url.pathname);
   var isCode = isHtml || /\.(?:js|css|json)$/i.test(url.pathname);
@@ -119,13 +129,13 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  /* 이미지 · 폰트 등 정적 자원: 캐시 우선 → 없으면 네트워크 + 캐시 저장 */
+  /* 이미지 · 폰트 · SFX 등 정적 자원: 캐시 우선 → 없으면 네트워크 + 캐시 저장(200 전체 응답만) */
   event.respondWith(
     caches.open(CACHE_NAME).then(function (cache) {
       return cache.match(req).then(function (hit) {
         if (hit) return hit;
         return fetch(req).then(function (res) {
-          if (res && res.ok && res.type === 'basic') {
+          if (res && res.status === 200 && res.ok && res.type === 'basic') {
             var copy = res.clone();
             cache.put(req, copy);
           }

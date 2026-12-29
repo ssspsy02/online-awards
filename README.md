@@ -1,14 +1,40 @@
-# 🏆 온라인 시상식 무대 (`online-awards`) v2.1
+# 🏆 온라인 시상식 무대 (`online-awards`) v2.2
 
 레드카펫 입장 로비 → **시상식 무대 & 관객석** 탑다운 도트 맵에서 함께 즐기는 독립 웹앱(PWA)입니다.
 기존 `saengka-online`(생카)과 같은 방식이지만 **카페가 무대·관객석으로 바뀐** 별도 앱이며,
 기존 프로젝트 파일은 하나도 수정하지 않았습니다. (읽기·에셋 복사만 함)
 **굿즈·럭키드로우는 넣지 않았습니다.** (방문객 티켓 = 🎟️ VIP 초대권, 웰컴 기프트, 웰컴 드링크만)
 
-- 버전: **v2.1**
+- 버전: **v2.2**
 - 라이브: https://ssspsy02.github.io/online-awards/ (GitHub 공개 저장소 `ssspsy02/online-awards`, GitHub Pages `main` / 루트)
-- 코드 버전 쿼리: `?v=2.1` (HTML·JS·CSS 버전 엇갈림 방지)
-- 서비스 워커 캐시: `online-awards-awards-v4` (`sw.js` `CACHE_VERSION = 'awards-v4'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트 = cache-first, 등록 시 `updateViaCache:'none'`)
+- 코드 버전 쿼리: `?v=2.2` (HTML·JS·CSS 버전 엇갈림 방지)
+- 서비스 워커 캐시: `online-awards-awards-v5` (`sw.js` `CACHE_VERSION = 'awards-v5'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+
+### v2.2 변경 사항 (2026-12-30)
+
+1. **🎵 내장 배경음악(BGM) — `assets/bgm.m4a` (3분 40초 · 끊김 없는 반복재생)**
+   - 사용자가 직접 전달한 BGM(`Soon's BGM (길순의 방송BGM)` · 시상식 BGM (방송용/저작권 없는 BGM), https://youtu.be/Zg9N0aG4MNc)을 `ffmpeg -vn -c:a copy` 로 내장 `mjpeg` 커버만 제거해(M4A AAC 44.1kHz stereo · 219.939s · 3,558,037 B) `assets/bgm.m4a` 로 배치했습니다.
+   - `<audio id="bgmAudio" src="./assets/bgm.m4a" loop preload="none">` — `loop = true` 로 끝까지 재생되면 끊김 없이 자동 반복, 기본 볼륨 **0.28**(효과음과 자연스럽게 어우러짐).
+   - **사용자 터치 정책**: 로드 직후에는 재생/요청하지 않고(제소스 0), **첫 사용자 제스처(클릭·터치·키)** 때 자연스럽게 시작을 시도합니다. `NotAllowedError`·미지원 시 콘솔 에러 0건으로 조용히 대기했다가 다음 터치에서 재시도합니다.
+   - **상단 HUD 🎵 BGM 토글**(`#bgmBtn` · 🔊 SFX 토글과 **완전 독립**, 재생 중엔 우하단 상태 점이 초록빛) · `localStorage` `awards_v1_bgm` 에 ON/OFF 기억. 사용자가 직접 끈 뒤에는 새로고침·터치가 있어도 자동 재생하지 않습니다.
+   - **오디오 겹침 방지**: `📺 무대 보기`의 YouTube · `🎬 영상 창` · 유튜브 미니 플레이어가 떠 있는 동안 자동 `pause()` → 닫히면(BGM ON 상태일 때) 자연스럽게 `play()` 복귀. 메인 화면/제목 화면의 무대 보기는 영향을 주지 않습니다.
+   - 오프라인일 땐 3.5MB 스트리밍 요청을 보내지 않고 대기(연결 복귀 시 재개). `sw.js` pre-cache 및 SW fetch 가로채기에서 제외해 초기 로딩 지연 0 · Range 스트리밍은 브라우저가 직접 처리.
+   - **출처 표기**: 로비 하단 크레딧 줄 · `⚙️ 관리 → 데이터` 탭 하단 · 4개 언어 `i18n.js`(`credit.bgmLabel`/`credit.bgmTitle`/`music.*`) 대칭 반영 — `BGM: Soon's BGM (길순의 방송BGM) · 시상식 BGM (방송용/저작권 없는 BGM)` (`https://youtu.be/Zg9N0aG4MNc`).
+2. **🥁 두구두구 발표 = 실제 드럼롤 MP3 (`assets/drumroll.mp3` · 사용자 제공 SFX)**
+   - `두구두구` 발표(`announce`)에서 기존 합성 12타 드럼롤 대신 **사용자 제공 MP3**(5.948s · 48kHz stereo · 144,220 B)를 재생합니다. 재생 전 `currentTime = 0` 리셋 · 볼륨 **0.65**.
+   - `🔊/🔇` SFX 토글(`awards_v1_sfx`)을 그대로 따릅니다(OFF 면 재생·호출 없음, 재생 중에 끄면 즉시 정지). 재생 실패/차단(`NotAllowedError`)·미지원(`NotSupportedError`) 시 콘솔 에러 0건으로 **기존 합성 드럼롤로 조용히 폴백**합니다(호출 카운트 이중 증가 없음).
+   - 141KB 로 가벼워 `sw.js` pre-cache 에 포함(오프라인에서도 재생) · Range 206 부분 응답은 cache.put 하지 않도록 보강.
+3. **🔄 기본 스크린 = 행사 정보 메인 화면 (`meta.screenMode`)**
+   - `🔄 기본 스크린` / `🔄 첫 메인화면`(상 건네기 모달 · 🎛️ 스크린 조작 · 무대 보기)을 누르면 첫 시상 부문으로 돌아가지 않고, **`행사 정보`에 입력한 메인 화면만** 표시됩니다: `★ AWARDS NIGHT ★` · **행사 제목** · **부제** · **날짜** · **현재 무대 스크린 문구**(`meta.screenLine`, 예: `야르`, 비어 있으면 생략).
+   - **상 이름·후보·수상자는 절대 표시하지 않습니다.** 두구두구 발표(①-c) · 수상 결과 고정(①/①-b) 화면에서만 보이고, `🔄 기본 스크린` 을 누르면 즉시 사라집니다.
+   - 상태 플래그 **`meta.screenMode`** (`'main'` = 행사 정보 메인 / `'award'` = 부문 발표·수상 고정)를 `keys.meta` 로 **온라인 방 모든 접속자·늦은 접속자에게 동일하게 동기화**(`online.js` `serializeMeta` 포함, `normalizeMeta` 가 result/announce 로부터 일관되게 도출). 방 생성 직후·리셋 직후 기본값은 `'main'`.
+   - 부수 정리: `meta.screenLine` 을 발표/수상/부문 편집이 덮어쓰던 버그 수정(이제 행사 정보 전용) · `defaultMeta().screenLine = ''` · 무대 보기 카드도 메인 모드에선 행사 정보만 표시 · 상단 HUD 둘째 줄은 메인 모드에서 행사 부제 · `🎛️ 스크린 조작` 현재 상태 줄에 `🏠 행사 정보 메인 · 제목` 표시 · 다음 `두구두구` 는 다시 0번 부문부터.
+4. **🎬 유튜브 미니 플레이어 — 생카(`saengka-online`) 스타일로 개편**
+   - 작은 64×36 pip(테두리 둥글림·힌트 오버레이) 때문에 모바일에서 빨간 `▶` 가 눌리지 않던 문제 수정 → **186×105 (16:9 ≥ 160×90) iframe 을 그대로 노출**(`overflow:hidden`/`border-radius`/오버레이 없음 · `elementFromPoint` 중앙이 iframe).
+   - 그 아래 **1줄 컨트롤 바**: `🎵 유튜브 스크린` + `▲/▼` 접기/펼치기 + `↗` 크게 보기(🎬 영상 창 모달) + `✕` 닫기. 첫 `▶` 안내는 영상 위가 아닌 바 아래 별도 줄로 옮겨 iframe 을 가리지 않음.
+   - 위치는 **상단 HUD 바로 아래 왼쪽**(`top: 62px · left: 10px`) — 390/768/1280 모두 HUD·조이스틱·하단 도크·맥락 버튼과 겹침 0.
+   - 접으면 `display:none` 없이 **작은 가시 pip(56×32)** 로 줄여 iframe 렌더·재생 유지(컨트롤 바는 그대로).
+5. **버전**: `index.html` `?v=2.2` (5태그) · `app.js` `VERSION = '2.2'` · `sw.js` `CACHE_VERSION = 'awards-v5'`.
 
 ### v2.0 변경 사항 (2026-12-30)
 
@@ -90,10 +116,10 @@ python3 -m http.server 8080
 - 기본 제목 `2026 연말시상식`, 부제 `올해도 함께해 줘서 고마워요`, 입장 버튼 `🎟️ 시상식 입장하기`
 - **테마 3종**: `✨ 로열 골드`(기본) · `🍷 벨벳 버건디` · `🌌 미드나잇 블루` — 로비 버튼 + 우상단 `🎨`
 - 우상단 `🌐` 언어: 한국어(기본) / English / 日本語 / 中文 — **UI 라벨만 번역**하고 행사 제목·수상 부문·방명록·닉네임 등 사용자 입력 문구는 원문 그대로 보존
-- 하단 출처 표기: `ぴぽや (Pipoya)` · `Galmuri` 링크 포함
+- 하단 출처 표기: `ぴぽや (Pipoya)` · `Galmuri` · `BGM: Soon's BGM (길순의 방송BGM) — 시상식 BGM (방송용/저작권 없는 BGM)` (https://youtu.be/Zg9N0aG4MNc) 링크 포함
 
 ### 2-2. 메인 맵 — 시상식 무대 & 관객석 (Canvas, 월드 960×1280)
-- **상단 중앙 시상식 무대**: 벨벳 커튼 · 발랑스 전구 · **대형 스크린**(행사 제목 + 현재 수상 부문 + 수상자 + 한 줄 코멘트 / 무대 스크린 미디어 / 수상 플래시) · 스포트라이트 원추 빔 3개 · 연단(Podium) · 황금 트로피
+- **상단 중앙 시상식 무대**: 벨벳 커튼 · 발랑스 전구 · **대형 스크린**(v2.2 기본/메인 화면 = `★ AWARDS NIGHT ★` · 행사 제목 · 부제 · 날짜 · 현재 무대 스크린 문구 / 두구두구 발표 · 수상 고정 / 무대 스크린 미디어 / 수상 플래시) · 스포트라이트 원추 빔 3개 · 연단(Podium) · 황금 트로피
   - 무대 계단으로 올라가 **연단 근처에서 `🎤 수상 소감 말하기`** → 직접 입력 팝업 → 실제 입력 문장이 말풍선 + 무대 자막 + 채팅 + 폭죽
   - **대형 스크린을 클릭/탭 → 다음 시상 부문 발표** + 컨페티 + 연단 말풍선 (온라인이면 모두의 화면에 컨페티·스크린 플래시)
 - **중앙 레드카펫 통로**: 입구에서 무대 계단까지, 골드 스탠션 로프·다이아 패턴
@@ -192,10 +218,12 @@ exports/online-awards/
 ├── online.js             실시간 온라인 (awards/{roomCode} · Firestore · presence/meta/guestbook/chat/fx/slide)
 ├── firebase-config.js    saengka-online 과 동일한 공개 Firebase 설정 (window.AWARDS_FIREBASE_CONFIG)
 ├── firestore.rules       통합 보안 규칙 (v1.0과 동일 · 변경 없음)
-├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트, cache awards-v4)
+├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3, cache awards-v5 · bgm.m4a 미가로채기)
 ├── manifest.json         PWA 매니페스트
 ├── icon-192.png / icon-512.png / apple-touch-icon.png
 └── assets/
+    ├── bgm.m4a           v2.2 내장 BGM — Soon's BGM (길순의 방송BGM) · 시상식 BGM (방송용/저작권 없는 BGM), AAC 44.1kHz stereo 219.939s 3.56MB (커버 mjpeg 제거)
+    ├── drumroll.mp3      v2.2 🥁 두구두구 발표 SFX (사용자 제공 MP3 · 5.948s · 48kHz stereo · 144,220 B)
     ├── nekonin/pipo-nekonin001~032.png   Pipoya NEKONIN 32종 (96×128, 4방향×3프레임)
     └── fonts/Galmuri11.woff2 · Galmuri11-Bold.woff2 · Galmuri9.woff2 · Galmuri7.woff2
 ```
@@ -206,6 +234,8 @@ exports/online-awards/
 
 - **Character sprites**: [ぴぽや (Pipoya)](https://pipoya.itch.io/pipoya-free-rpg-character-sprites-nekonin) — *PIPOYA FREE RPG Character Sprites NEKONIN* (고양이·곰 32종, 96×128). `exports/saengka-online/assets/nekonin/` 에서 **원본 그대로 복사**해 사용하며 재배포하지 않습니다.
 - **Font**: [Galmuri](https://quiple.dev/galmuri) (OFL, © quiple) — 4종을 로컬 번들로 포함
+- **BGM**: **Soon's BGM (길순의 방송BGM)** — *시상식 BGM (방송용/저작권 없는 BGM)*, https://youtu.be/Zg9N0aG4MNc — 사용자가 직접 전달한 파일(`assets/bgm.m4a`, 원본 그대로 · 커버 이미지만 제거)을 내장 배경음악으로 사용합니다.
+- **두구두구 SFX**: 사용자 제공 드럼롤 MP3(`assets/drumroll.mp3`, 5.948s) — `두구두구` 발표에서 합성음 대신 재생.
 - **그 외 모든 그래픽**: 로비·무대·스크린·트로피·의자·소품, **꽃다발·토마토·터짐 파티클·🏆 배지·MC 배지·조이스틱·채팅 패널·무대 보기 UI** = **HTML5 Canvas / CSS 코드로 직접 그림**. 이모지는 시스템 이모지 폰트. **AI 생성 이미지 0장**. 외부 배경 이미지 없음
 - YouTube·Google Slides iframe은 주최자가 입력한 공개 링크만 임베드(무료, API 키 없음)
 
@@ -254,6 +284,7 @@ Playwright(Chromium headless) 실측 — **모든 뷰포트에서 콘솔 error/w
 
 ## 8. 범위 메모
 
+- **v2.2 (2026-12-30)**: 내장 BGM(`assets/bgm.m4a` · 반복재생 · 🎵 토글 · YouTube 연동 pause/복귀 · 출처 표기) · 🥁 두구두구 실제 드럼롤 MP3(`assets/drumroll.mp3` · 실패 시 합성 폴백) · 기본 스크린 = 행사 정보 메인 화면(`meta.screenMode` · 온라인 동기화 · 상 이름·후보·수상자 미표시) · 유튜브 미니 플레이어 생카 스타일 개편(큰 16:9 iframe + 1줄 컨트롤 바 · 접기 가시 pip). `?v=2.2` · `CACHE_VERSION='awards-v5'` · `VERSION='2.2'`. `firestore.rules` 무변경(`meta.screenMode` 는 기존 `keys.meta` 안). 무료(0원)만 사용.
 - **v2.1 (2026-12-30)**: Web Audio 합성 효과음 13종 + 🔊/🔇 토글 · 수상 결과 스크린 고정 · 두구두구 발표(후보·순서 변경) · 🎛️ 스크린 조작 패널 · 무대 보기 플로팅 감정표현 배지 · YouTube 하단 잘림 수정 + 🎬 영상 창/↗ 유튜브에서 열기 + 미니 BGM 바 · 연단 뒤 통로 Y-sort · 드링크 0% 컵 제거 · 수상 소감 버튼 제거 · '게스트' 닉네임 깜빡임 수정. `?v=2.1` · `CACHE_VERSION='awards-v4'` · `VERSION='2.1'`.
 - **v2.0 (2026-12-30)**: 위 6대 업그레이드 + 모바일 상대 안 보임 버그 근본 수정. `?v=2.0` · `CACHE_VERSION='awards-v3'` · `VERSION='2.0'`. 무료(0원)만 사용. 기존 `saengka-online`/`myroom-coop-pwa` 파일·저장소·Firebase 규칙은 수정하지 않았습니다.
 - **v1.1 (2026-12-29)**: 로비 하단 겹침 수정 · VIP 초대권 안내 줄바꿈 정리 · GitHub Pages 라이브.

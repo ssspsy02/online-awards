@@ -21,6 +21,7 @@
     'lobby.themeGroup': '테마 선택',
     'theme.royal': '로열 골드', 'theme.velvet': '벨벳 버건디', 'theme.midnight': '미드나잇 블루',
     'credit.charLabel': '캐릭터', 'credit.fontLabel': '폰트',
+    'credit.bgmLabel': 'BGM', 'credit.bgmTitle': '시상식 BGM (방송용/저작권 없는 BGM)',
     'pop.themeTitle': '🎨 테마 선택', 'pop.langTitle': '🌐 언어 선택',
     'lang.ko': '한국어', 'lang.en': 'English', 'lang.ja': '日本語', 'lang.zh': '中文',
     'hud.theme': '테마 바꾸기', 'hud.lang': '언어 바꾸기', 'hud.online': '실시간 온라인 · 함께 즐기기', 'hud.ticket': 'VIP 초대권', 'hud.admin': '주최자 관리',
@@ -114,7 +115,7 @@
     'speech.accept': '감사합니다! 함께해 주신 모든 분들께 영광을 돌립니다 ✨',
 
     'map.sign.bar': '웰컴 드링크 바', 'map.sign.gift': '웰컴 기프트', 'map.sign.board': '축하 방명록', 'map.sign.photo': '포토월',
-    'screen.empty': '수상 부문 준비 중',
+    'screen.empty': '수상 부문 준비 중', 'screen.main': '행사 정보 메인',
     'common.close': '닫기',
 
     'online.title': '👥 실시간 온라인 · 함께 즐기기',
@@ -164,7 +165,8 @@
     /* v2.1 — YouTube 영상 창 · 유튜브에서 열기 · 미니 BGM 바 */
     'stageView.ytPop': '영상 창 띄우기', 'stageView.ytOpen': '유튜브에서 열기',
     'stageView.ytPopNote': '팝업 안에서도 정책상 처음 한 번 ▶ 를 눌러야 소리가 나요',
-    'bgm.label': '유튜브 미니 플레이어', 'bgm.hint': '▶ 한 번 눌러 재생',
+    'bgm.label': '유튜브 스크린', 'bgm.hint': '▶ 영상의 빨간 ▶ 버튼을 한 번 눌러 재생',
+    'bgm.toggle': '접기/펼치기', 'bgm.pop': '크게 보기',
     'bgm.closed': '🎵 미니 플레이어를 닫았어요 (YouTube 설정을 다시 저장하면 다시 보여요)',
     'chat.title': '💬 채팅', 'chat.empty': '아직 대화가 없어요. 첫마디를 건네 보세요!',
     'chat.hint': '최근 50개까지 표시 · 아래 입력창으로 말하기',
@@ -195,6 +197,8 @@
     'joy.toggle': '조이스틱 숨기기/보이기', 'joy.on': '조이스틱 켬', 'joy.off': '조이스틱 끔 (탭 이동은 그대로)',
     /* v2.1 — 효과음 토글 · 🔄 기본 스크린 */
     'sfx.toggle': '효과음 켜기/끄기', 'sfx.onTitle': '효과음 켜짐 · 눌러서 끄기', 'sfx.offTitle': '효과음 꺼짐 · 눌러서 켜기',
+    'music.toggle': '배경음악 켜기/끄기', 'music.onTitle': '🎵 BGM 켜짐 · 눌러서 끄기', 'music.offTitle': '🎵 BGM 꺼짐 · 눌러서 켜기',
+    'toast.musicOn': '🎵 배경음악 켜짐', 'toast.musicOff': '🎵 배경음악 꺼짐',
     'toast.sfxOn': '🔊 효과음 켜짐', 'toast.sfxOff': '🔇 효과음 꺼짐',
     'screen.reset': '기본 스크린', 'screen.resetDone': '🔄 기본 스크린으로 되돌렸어요', 'screen.resetRemote': '🔄 기본 스크린으로 돌아갔어요',
     'screenCtl.title': '스크린 조작', 'screenCtl.btn': '스크린 조작',
@@ -236,6 +240,7 @@
     'lobby.themeGroup': 'Choose a theme',
     'theme.royal': 'Royal Gold', 'theme.velvet': 'Velvet Burgundy', 'theme.midnight': 'Midnight Blue',
     'credit.charLabel': 'Characters', 'credit.fontLabel': 'Font',
+    'credit.bgmLabel': 'BGM', 'credit.bgmTitle': 'Awards BGM (broadcast / royalty-free BGM)',
     'pop.themeTitle': '🎨 Choose a theme', 'pop.langTitle': '🌐 Choose a language',
     'lang.ko': '한국어', 'lang.en': 'English', 'lang.ja': '日本語', 'lang.zh': '中文',
     'hud.theme': 'Change theme', 'hud.lang': 'Change language', 'hud.online': 'Live online · Join together', 'hud.ticket': 'VIP invitation', 'hud.admin': 'Host admin',
@@ -328,7 +333,7 @@
     'speech.accept': 'Thank you! This honor goes to everyone who joined tonight ✨',
 
     'map.sign.bar': 'WELCOME DRINK BAR', 'map.sign.gift': 'WELCOME GIFT', 'map.sign.board': 'GUEST BOOK', 'map.sign.photo': 'PHOTO WALL',
-    'screen.empty': 'Awards coming soon',
+    'screen.empty': 'Awards coming soon', 'screen.main': 'Event info main',
     'common.close': 'Close',
 
     'online.title': '👥 Live Online · Join Together',
@@ -378,7 +383,8 @@
     /* v2.1 — YouTube popup window · open on YouTube · mini BGM bar */
     'stageView.ytPop': 'Pop out video', 'stageView.ytOpen': 'Open on YouTube',
     'stageView.ytPopNote': 'Due to YouTube policy, tap ▶ once inside the window to hear sound',
-    'bgm.label': 'YouTube mini player', 'bgm.hint': '▶ Tap once to play',
+    'bgm.label': 'YouTube screen', 'bgm.hint': '▶ Tap the red ▶ button in the video to play',
+    'bgm.toggle': 'Collapse/expand', 'bgm.pop': 'View larger',
     'bgm.closed': '🎵 Mini player closed (save the YouTube setting again to bring it back)',
     'chat.title': '💬 Chat', 'chat.empty': 'No messages yet. Say hello!',
     'chat.hint': 'Shows the latest 50 · type below to talk',
@@ -409,6 +415,8 @@
     'joy.toggle': 'Show/hide joystick', 'joy.on': 'Joystick on', 'joy.off': 'Joystick off (tap to move still works)',
     /* v2.1 — sound effect toggle · 🔄 default screen */
     'sfx.toggle': 'Toggle sound effects', 'sfx.onTitle': 'Sound effects on · click to mute', 'sfx.offTitle': 'Sound effects off · click to unmute',
+    'music.toggle': 'Toggle background music', 'music.onTitle': '🎵 BGM on · click to turn off', 'music.offTitle': '🎵 BGM off · click to turn on',
+    'toast.musicOn': '🎵 Background music on', 'toast.musicOff': '🎵 Background music off',
     'toast.sfxOn': '🔊 Sound effects on', 'toast.sfxOff': '🔇 Sound effects off',
     'screen.reset': 'Default screen', 'screen.resetDone': '🔄 Back to the default screen', 'screen.resetRemote': '🔄 The screen is back to the default',
     'screenCtl.title': 'Screen control', 'screenCtl.btn': 'Screen control',
@@ -450,6 +458,7 @@
     'lobby.themeGroup': 'テーマを選ぶ',
     'theme.royal': 'ロイヤルゴールド', 'theme.velvet': 'ベルベットバーガンディ', 'theme.midnight': 'ミッドナイトブルー',
     'credit.charLabel': 'キャラクター', 'credit.fontLabel': 'フォント',
+    'credit.bgmLabel': 'BGM', 'credit.bgmTitle': '表彰式BGM（放送用・著作権フリーBGM）',
     'pop.themeTitle': '🎨 テーマを選ぶ', 'pop.langTitle': '🌐 言語を選ぶ',
     'lang.ko': '한국어', 'lang.en': 'English', 'lang.ja': '日本語', 'lang.zh': '中文',
     'hud.theme': 'テーマを変える', 'hud.lang': '言語を変える', 'hud.online': 'リアルタイムオンライン · 一緒に楽しむ', 'hud.ticket': 'VIP招待券', 'hud.admin': '主催者管理',
@@ -542,7 +551,7 @@
     'speech.accept': 'ありがとうございます！今夜ご一緒してくださったすべての方に栄光を ✨',
 
     'map.sign.bar': 'ドリンクバー', 'map.sign.gift': 'ウェルカムギフト', 'map.sign.board': 'お祝いゲストブック', 'map.sign.photo': 'フォトウォール',
-    'screen.empty': '授賞部門を準備中',
+    'screen.empty': '授賞部門を準備中', 'screen.main': 'イベント情報メイン',
     'common.close': '閉じる',
 
     'online.title': '👥 リアルタイムオンライン · 一緒に楽しむ',
@@ -592,7 +601,8 @@
     /* v2.1 — YouTube ポップアップ · YouTubeで開く · ミニBGMバー */
     'stageView.ytPop': '動画ウィンドウで開く', 'stageView.ytOpen': 'YouTubeで開く',
     'stageView.ytPopNote': 'ポップアップ内でも最初に一度 ▶ を押すと音が出ます',
-    'bgm.label': 'YouTube ミニプレーヤー', 'bgm.hint': '▶ 1回押して再生',
+    'bgm.label': 'YouTube スクリーン', 'bgm.hint': '▶ 動画の赤い ▶ ボタンを1回押して再生',
+    'bgm.toggle': '折りたたむ/開く', 'bgm.pop': '大きく見る',
     'bgm.closed': '🎵 ミニプレーヤーを閉じました（YouTube設定を保存し直すと再表示）',
     'chat.title': '💬 チャット', 'chat.empty': 'まだ会話がありません。一言どうぞ！',
     'chat.hint': '最新50件まで表示 · 下の入力欄で話す',
@@ -623,6 +633,8 @@
     'joy.toggle': 'ジョイスティックの表示切替', 'joy.on': 'ジョイスティックON', 'joy.off': 'ジョイスティックOFF（タップ移動はそのまま）',
     /* v2.1 — 効果音トグル · 🔄 基本スクリーン */
     'sfx.toggle': '効果音のオン/オフ', 'sfx.onTitle': '効果音ON · 押してオフ', 'sfx.offTitle': '効果音OFF · 押してオン',
+    'music.toggle': 'BGMのオン/オフ', 'music.onTitle': '🎵 BGMオン · 押してオフ', 'music.offTitle': '🎵 BGMオフ · 押してオン',
+    'toast.musicOn': '🎵 BGMオン', 'toast.musicOff': '🎵 BGMオフ',
     'toast.sfxOn': '🔊 効果音オン', 'toast.sfxOff': '🔇 効果音オフ',
     'screen.reset': '基本スクリーン', 'screen.resetDone': '🔄 基本スクリーンに戻しました', 'screen.resetRemote': '🔄 基本スクリーンに戻りました',
     'screenCtl.title': 'スクリーン操作', 'screenCtl.btn': 'スクリーン操作',
@@ -664,6 +676,7 @@
     'lobby.themeGroup': '选择主题',
     'theme.royal': '皇家金', 'theme.velvet': '天鹅绒酒红', 'theme.midnight': '午夜蓝',
     'credit.charLabel': '角色', 'credit.fontLabel': '字体',
+    'credit.bgmLabel': 'BGM', 'credit.bgmTitle': '颁奖典礼BGM（广播用·无版权BGM）',
     'pop.themeTitle': '🎨 选择主题', 'pop.langTitle': '🌐 选择语言',
     'lang.ko': '한국어', 'lang.en': 'English', 'lang.ja': '日本語', 'lang.zh': '中文',
     'hud.theme': '更换主题', 'hud.lang': '更换语言', 'hud.online': '实时在线 · 一起玩', 'hud.ticket': 'VIP邀请券', 'hud.admin': '主办者管理',
@@ -756,7 +769,7 @@
     'speech.accept': '谢谢大家！这份荣耀属于今晚到场的每一位 ✨',
 
     'map.sign.bar': '欢迎饮品吧', 'map.sign.gift': '欢迎礼物', 'map.sign.board': '祝贺留言簿', 'map.sign.photo': '拍照墙',
-    'screen.empty': '奖项准备中',
+    'screen.empty': '奖项准备中', 'screen.main': '活动信息主页',
     'common.close': '关闭',
 
     'online.title': '👥 实时在线 · 一起玩',
@@ -806,7 +819,8 @@
     /* v2.1 — YouTube 弹出窗口 · 在 YouTube 打开 · 迷你 BGM 条 */
     'stageView.ytPop': '视频窗口弹出', 'stageView.ytOpen': '在 YouTube 打开',
     'stageView.ytPopNote': '受 YouTube 政策限制，在弹出的窗口中也需先点一次 ▶ 才有声音',
-    'bgm.label': 'YouTube 迷你播放器', 'bgm.hint': '▶ 点一次播放',
+    'bgm.label': 'YouTube 屏幕', 'bgm.hint': '▶ 点一次视频里的红色 ▶ 按钮播放',
+    'bgm.toggle': '折叠/展开', 'bgm.pop': '放大观看',
     'bgm.closed': '🎵 已关闭迷你播放器（重新保存 YouTube 设置后会再次显示）',
     'chat.title': '💬 聊天', 'chat.empty': '还没有对话，先说一句吧！',
     'chat.hint': '最多显示最近 50 条 · 在下方输入框发言',
@@ -837,6 +851,8 @@
     'joy.toggle': '显示/隐藏摇杆', 'joy.on': '摇杆已开启', 'joy.off': '摇杆已关闭（点击移动照常）',
     /* v2.1 — 音效开关 · 🔄 默认屏幕 */
     'sfx.toggle': '开关音效', 'sfx.onTitle': '音效已开启 · 点击关闭', 'sfx.offTitle': '音效已关闭 · 点击开启',
+    'music.toggle': '开关背景音乐', 'music.onTitle': '🎵 BGM已开启 · 点击关闭', 'music.offTitle': '🎵 BGM已关闭 · 点击开启',
+    'toast.musicOn': '🎵 背景音乐已开启', 'toast.musicOff': '🎵 背景音乐已关闭',
     'toast.sfxOn': '🔊 音效已开启', 'toast.sfxOff': '🔇 音效已关闭',
     'screen.reset': '默认屏幕', 'screen.resetDone': '🔄 已回到默认屏幕', 'screen.resetRemote': '🔄 屏幕已回到默认画面',
     'screenCtl.title': '屏幕操作', 'screenCtl.btn': '屏幕操作',

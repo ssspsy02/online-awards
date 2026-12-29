@@ -327,6 +327,7 @@
       subtitle: String(meta.subtitle || '').slice(0, 120),
       date: String(meta.date || '').slice(0, 40),
       screenLine: String(meta.screenLine || '').slice(0, 80),
+      screenMode: meta.screenMode === 'award' ? 'award' : 'main',   /* v2.2 — 'main' = 행사 정보 메인 / 'award' = 발표·수상 화면 (keys.meta 동기화) */
       currentAward: Math.max(0, Math.min(999, Math.round(Number(meta.currentAward) || 0))),
       awards: awards,
       gift: giftOut,

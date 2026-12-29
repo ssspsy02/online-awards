@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v2.1 — app.js
+   🏆 온라인 시상식 무대 v2.2 — app.js
    · 로비(아치·레드카펫·전구) → 시상식 무대 & 관객석 탑다운 도트 맵
    · 무대(커튼·대형 스크린·스포트라이트·연단·트로피) · 레드카펫 · 관객석 16석
    · 웰컴 드링크 바 · 웰컴 기프트 데스크 · 포토월 · 축하 방명록 · VIP 초대권
@@ -10,6 +10,10 @@
    · v2.1: Web Audio API 합성 효과음(외부 오디오 파일 0) — 🔊/🔇 음소거 토글
      · 꽃/토마토 던지기 · 감정표현 8종 · 🏆 수상 팡파르(상 건네기·부문 발표·수상 소감)
      · 원격 수신 이벤트도 함께 재생(동시 다발 쓰로틀) · 미지원/차단 환경 무음 폴백
+   · v2.2: 내장 배경음악(BGM) assets/bgm.m4a — <audio loop preload="none"> 자동 반복,
+     · 🎵 BGM 토글(🔊 SFX 와 독립 · awards_v1_bgm 기억) · 첫 사용자 제스처에서 시작
+     · YouTube(무대 보기·🎬 영상 창·미니 BGM 바) 중에는 자동 pause → 닫으면 복귀
+     · 🥁 두구두구 발표는 실제 드럼롤 MP3(assets/drumroll.mp3 · 사용자 제공) 우선 → 실패 시 합성 폴백
    · 실시간 온라인(online.js · awards/{roomCode}) 훅 연결
    · 모든 배경·무대·커튼·의자·소품·UI는 Canvas/CSS 코드로 직접 그림 (AI 이미지 0)
    ════════════════════════════════════════════════════════════════════════ */
@@ -18,7 +22,7 @@
 
   /* ────────────────────────────── 기본 상수 ────────────────────────────── */
   var W = 960, H = 1280;
-  var VERSION = '2.1';
+  var VERSION = '2.2';
   var LS = {
     meta: 'awards_v1_meta',
     profile: 'awards_v1_profile',
@@ -26,7 +30,8 @@
     theme: 'awards_v1_theme',
     lang: 'awards_v1_lang',
     claimed: 'awards_v1_gift_claimed',
-    sfx: 'awards_v1_sfx'
+    sfx: 'awards_v1_sfx',
+    bgm: 'awards_v1_bgm'
   };
   var THEME_IDS = ['royal', 'velvet', 'midnight'];
   var THEME_ICON = { royal: '✨', velvet: '🍷', midnight: '🌌' };
@@ -252,6 +257,13 @@
   var svReactions = [];               /* 무대 보기 플로팅 리액션 배지 */
   var videoModalOpen = false;         /* 🎬 영상 창 띄우기 모달 */
   var bgm = { closed: false, collapsed: false, hintHidden: false, sig: '', id: '' };   /* 유튜브 미니 BGM 바 */
+  /* v2.2 상태 — 내장 배경음악(assets/bgm.m4a) */
+  var BGM_VOLUME = 0.28;
+  var bgmBuiltin = {
+    audio: null, on: true, gestureSeen: false, pending: false,
+    blocked: 0, plays: 0, pauses: 0, errors: 0, unavailable: false,
+    lastError: '', lastReason: '', endedCount: 0
+  };
 
   var dom = {};
 
@@ -583,13 +595,63 @@
     announce: sfxDrumroll,     /* 🥁 스크린 클릭 발표 — 두구두구두구… (빵파레 없음) */
     speech: sfxSpeech           /* (레거시) 옛 수상 소감 로그 연출 */
   };
-  function sfxPlay(kind, opts) {
-    opts = opts || {};
-    var remote = !!opts.remote;
-    sfx.attempts[kind] = (sfx.attempts[kind] || 0) + 1;
+  /* v2.2 — 🥁 두구두구 발표: 사용자가 제공한 실제 드럼롤 MP3(assets/drumroll.mp3 · 5.95초 · 141KB)
+     · 🔊/🔇 SFX 토글(ON 일 때만)을 그대로 따름 · 재생 전 currentTime=0 리셋 · 볼륨 0.65
+     · 재생 실패/차단(NotAllowedError·미지원·파일 오류) 시 콘솔 에러 0건으로 기존 합성 드럼롤 12타로 조용히 폴백 */
+  var DRUM_VOLUME = 0.65;
+  var drumAudio = { el: null, unavailable: false, pending: false, plays: 0, fallbacks: 0, blocked: 0, errors: 0, lastError: '' };
+  function drumAudioEl() {
+    if (drumAudio.el) return drumAudio.el;
+    var a = dom.drumAudio || $('drumAudio');
+    if (!a) { drumAudio.unavailable = true; return null; }
+    drumAudio.el = a;
+    try {
+      a.volume = DRUM_VOLUME;
+      a.addEventListener('error', function () {
+        drumAudio.unavailable = true; drumAudio.errors++;
+        drumAudio.lastError = 'media-error';
+      });
+    } catch (e) {}
+    return a;
+  }
+  function drumAudioStop() {
+    try { if (drumAudio.el && !drumAudio.el.paused) drumAudio.el.pause(); } catch (e) {}
+  }
+  function drumAudioTryPlay() {
+    if (drumAudio.unavailable) return false;
+    var a = drumAudioEl();
+    if (!a) return false;
+    try { a.volume = DRUM_VOLUME; a.currentTime = 0; } catch (e0) { try { a.volume = DRUM_VOLUME; } catch (e0b) {} }
+    var p;
+    try { p = a.play(); } catch (e1) {
+      drumAudio.unavailable = true; drumAudio.errors++;
+      drumAudio.lastError = String((e1 && e1.message) || e1);
+      return false;
+    }
+    if (p && typeof p.then === 'function') {
+      drumAudio.pending = true;
+      p.then(function () {
+        drumAudio.pending = false; drumAudio.plays++; drumAudio.lastError = '';
+      }).catch(function (err) {
+        drumAudio.pending = false;
+        var name = (err && err.name) || '';
+        if (name === 'AbortError') return;              /* pause() 로 중단된 재생 시도 — 정상 */
+        if (name === 'NotAllowedError') drumAudio.blocked++;
+        else { drumAudio.unavailable = true; drumAudio.errors++; }
+        drumAudio.lastError = name || String(err || '');
+        drumAudio.fallbacks++;
+        sfxPlaySynth('announce', true, false);          /* 합성 드럼롤로 조용히 폴백 (호출 카운트는 이미 1) */
+      });
+    } else {
+      drumAudio.plays++;
+    }
+    return true;
+  }
+  /* 합성(Web Audio) 경로 — 원래 sfxPlay 본문. countIt=false 면 폴백 재생 시 calls 를 이중 계산하지 않음 */
+  function sfxPlaySynth(kind, remote, countIt) {
     var fn = SFX_BUILD[kind];
     if (!fn) return sfxSkip();
-    if (!sfx.on || sfx.unavailable) return sfxSkip();
+    if (sfx.unavailable) return sfxSkip();
     var ctx = sfx.ctx;                     /* 컨텍스트는 첫 제스처(sfxUnlock)에서만 생성 — 여기서 새로 만들지 않음 */
     if (!ctx) return sfxSkip();
     var st = ctx.state;
@@ -604,17 +666,12 @@
       }
     }
     var now = sfxNowMs();
-    if (remote) {
-      /* 동시 다발 원격 이벤트 쓰로틀 — 찢어짐 방지 */
-      if (now - sfx.lastAny < SFX_REMOTE_GAP_MS) return sfxSkip();
-      if (now - (sfx.lastKind[kind] || -1e9) < SFX_REMOTE_KIND_MS) return sfxSkip();
-    }
     if (sfx.voices >= SFX_MAX_VOICES) return sfxSkip();
     try {
       var t = ctx.currentTime + 0.012;
       var durMs = fn(ctx, sfx.master, t) || 600;
       sfx.lastAny = now; sfx.lastKind[kind] = now; sfx.lastPlayed = kind;
-      sfx.calls[kind] = (sfx.calls[kind] || 0) + 1;
+      if (countIt !== false) sfx.calls[kind] = (sfx.calls[kind] || 0) + 1;
       sfx.voices++;
       setTimeout(function () { sfx.voices = Math.max(0, sfx.voices - 1); }, durMs);
       return true;
@@ -623,6 +680,28 @@
       try { sfx.lastError = String((e && e.message) || e); } catch (e2) {}
       return false;
     }
+  }
+  function sfxPlay(kind, opts) {
+    opts = opts || {};
+    var remote = !!opts.remote;
+    sfx.attempts[kind] = (sfx.attempts[kind] || 0) + 1;
+    var fn = SFX_BUILD[kind];
+    if (!fn) return sfxSkip();
+    if (!sfx.on) return sfxSkip();              /* 🔇 SFX 꺼짐 → 실제 드럼롤 MP3 도 재생 안 함 */
+    var now = sfxNowMs();
+    if (remote) {
+      /* 동시 다발 원격 이벤트 쓰로틀 — 찢어짐 방지 */
+      if (now - sfx.lastAny < SFX_REMOTE_GAP_MS) return sfxSkip();
+      if (now - (sfx.lastKind[kind] || -1e9) < SFX_REMOTE_KIND_MS) return sfxSkip();
+    }
+    if (sfx.voices >= SFX_MAX_VOICES) return sfxSkip();
+    /* v2.2 — 🥁 두구두구 발표는 실제 드럼롤 MP3 우선(실패/차단 시 아래에서 합성 드럼롤로 폴백) */
+    if (kind === 'announce' && drumAudioTryPlay()) {
+      sfx.lastAny = now; sfx.lastKind[kind] = now; sfx.lastPlayed = kind;
+      sfx.calls[kind] = (sfx.calls[kind] || 0) + 1;
+      return true;
+    }
+    return sfxPlaySynth(kind, remote, true);
   }
   function updateSfxBtn() {
     if (!dom.sfxBtn) return;
@@ -637,6 +716,7 @@
     sfx.on = !!on;
     lsSet(LS.sfx, sfx.on);
     if (sfx.on) sfxUnlock();
+    else drumAudioStop();                 /* v2.2 — 🔇 로 끄면 재생 중인 드럼롤 MP3 도 즉시 정지 */
     if (sfx.master) {
       try { sfx.master.gain.value = sfx.on ? SFX_MASTER_GAIN : 0; } catch (e) {}
     }
@@ -644,6 +724,19 @@
     if (!silent) showToast(sfx.on ? t('toast.sfxOn') : t('toast.sfxOff'), 1600);
   }
   function toggleSfx() { setSfx(!sfx.on); return sfx.on; }
+  function drumAudioState() {
+    var a = drumAudio.el || drumAudioEl() || null;
+    return {
+      unavailable: drumAudio.unavailable, pending: drumAudio.pending, plays: drumAudio.plays,
+      fallbacks: drumAudio.fallbacks, blocked: drumAudio.blocked, errors: drumAudio.errors, lastError: drumAudio.lastError,
+      volume: a ? Math.round(a.volume * 100) / 100 : null,
+      src: a ? (a.getAttribute('src') || '') : '',
+      currentSrc: a ? (a.currentSrc || '') : '',
+      paused: a ? !!a.paused : null,
+      currentTime: a ? Math.round(a.currentTime * 1000) / 1000 : 0,
+      duration: (a && isFinite(a.duration)) ? Math.round(a.duration * 1000) / 1000 : null
+    };
+  }
   function sfxState() {
     var calls = {}, attempts = {};
     Object.keys(sfx.calls).forEach(function (k) { calls[k] = sfx.calls[k]; });
@@ -651,6 +744,7 @@
     return {
       on: sfx.on, unlocked: sfx.unlocked, unavailable: sfx.unavailable,
       ctxState: sfx.ctx ? sfx.ctx.state : 'none',
+      drum: drumAudioState(),
       voices: sfx.voices, calls: calls, attempts: attempts,
       skipped: sfx.skipped, errors: sfx.errors, lastError: sfx.lastError, lastPlayed: sfx.lastPlayed,
       masterGain: sfx.master ? sfx.master.gain.value : null,
@@ -663,7 +757,8 @@
       title: '2026 연말시상식',
       subtitle: '올해도 함께해 줘서 고마워요',
       date: '2026.12.29',
-      screenLine: '올해의 주인공 상',
+      screenLine: '',
+      screenMode: 'main',
       currentAward: 0,
       awards: [
         { id: 'a1', name: '올해의 주인공 상', winner: '우리 모두', comment: '함께라서 빛났던 한 해였어요!', candidates: [] },
@@ -716,6 +811,7 @@
       subtitle: String(raw.subtitle == null ? def.subtitle : raw.subtitle).slice(0, 120),
       date: String(raw.date == null ? def.date : raw.date).slice(0, 40),
       screenLine: String(raw.screenLine == null ? '' : raw.screenLine).slice(0, 80),
+      screenMode: 'main',
       currentAward: typeof raw.currentAward === 'number' ? raw.currentAward : 0,
       awards: awards,
       gift: {
@@ -766,7 +862,9 @@
     else out.currentAward = clamp(Math.round(Number(out.currentAward) || 0), 0, out.awards.length - 1);
     if (out.announce) out.announce.index = clamp(Math.round(Number(raw.announce.index) || 0), 0, Math.max(0, out.awards.length - 1));
     if (out.cursor >= out.awards.length) out.cursor = out.awards.length ? out.awards.length - 1 : -1;
-    if (!out.screenLine) out.screenLine = currentAwardName();
+    /* v2.2 — 화면 모드: 'main' = 행사 정보 메인 화면 / 'award' = 부문 발표·수상 결과가 화면에 떠 있는 상태
+       (meta.result · meta.announce 와 함께 keys.meta 로 전원·늦은 접속자에게 동기화됨) */
+    out.screenMode = (out.result || out.announce) ? 'award' : (raw.screenMode === 'award' ? 'award' : 'main');
     return out;
   }
 
@@ -847,6 +945,23 @@
     if (meta && meta.screenLine) return meta.screenLine;
     return currentAwardName();
   }
+  /* v2.2 — 행사 정보 메인 화면 내용 (⚙️ 관리 → 행사 정보의 제목·부제·날짜·현재 무대 스크린 문구만) */
+  function mainScreenInfo() {
+    return {
+      title: String((meta && meta.title) || ''),
+      subtitle: String((meta && meta.subtitle) || ''),
+      date: String((meta && meta.date) || ''),
+      line: String((meta && meta.screenLine) || ''),
+      mode: (meta && meta.screenMode) || 'main'
+    };
+  }
+  /* 상단 HUD 두 번째 줄: 수상/발표 중엔 그 부문, 메인 화면일 땐 행사 부제(없으면 스크린 문구·제목) */
+  function hudNowText() {
+    if (meta.result) return '🏆 ' + (meta.result.award || '');
+    if (meta.announce) return '🥁 ' + (meta.announce.name || '');
+    if ((meta.screenMode || 'main') === 'main') return '🏆 ' + (meta.subtitle || meta.screenLine || meta.title || t('screen.main'));
+    return '🏆 ' + currentAwardName();
+  }
 
   /* ── localStorage 불러오기 / 저장 ── */
   function loadState() {
@@ -870,6 +985,8 @@
     giftClaimed = lsGet(LS.claimed, false) === true;
     sfx.on = lsGet(LS.sfx, true) !== false;
     if (rawSfxIsOff()) sfx.on = false;
+    bgmBuiltin.on = lsGet(LS.bgm, true) !== false;
+    if (bgmRawIsOff()) bgmBuiltin.on = false;
     /* 기프트 이미지·슬라이드가 localStorage 용량 때문에 비어 있으면 IndexedDB 백업에서 복원 시도 */
     if (meta.gift.image === '') {
       idbGet('gift_image').then(function (v) {
@@ -1179,7 +1296,7 @@
     };
     meta.currentAward = idx;
     meta.cursor = idx;
-    meta.screenLine = a.name || '';
+    meta.screenMode = 'award';               /* v2.2 — 화면 모드: 부문 발표 중 (행사 정보 메인 화면에서 벗어남) */
     meta.result = null;                      /* 이전 수상 결과 고정은 새 발표로 교체 */
     meta.announce = { index: idx, name: fx.name, candidates: fx.candidates.slice(), ts: now };
     commitMeta();
@@ -1202,7 +1319,7 @@
     var cands = Array.isArray(fx.candidates) ? parseCandidates(fx.candidates) : parseCandidates((meta.awards[idx] && meta.awards[idx].candidates) || []);
     meta.currentAward = idx;
     meta.cursor = idx;
-    meta.screenLine = name;
+    meta.screenMode = 'award';               /* v2.2 — 부문 발표 화면 */
     meta.result = null;
     screenFlash = null;                      /* 두구두구 발표는 남아 있는 수상 플래시를 즉시 대체 */
     meta.announce = { index: idx, name: name, candidates: cands.slice(0, 12), ts: now };
@@ -1273,7 +1390,7 @@
   function renderScreenCtlModal() {
     var html = modalHeader('🎛️ ' + esc(t('screenCtl.title')));
     html += '<div class="modal-body"><p class="modal-sub">' + esc(t('screenCtl.sub')) + '</p>';
-    var nowTxt = meta.announce ? ('🥁 ' + (meta.announce.name || '')) : (meta.result ? ('🏆 ' + (meta.result.award || '') + ' — ' + (meta.result.winner || '')) : t('screen.empty'));
+    var nowTxt = meta.announce ? ('🥁 ' + (meta.announce.name || '')) : (meta.result ? ('🏆 ' + (meta.result.award || '') + ' — ' + (meta.result.winner || '')) : ('🏠 ' + t('screen.main') + (meta.title ? ' · ' + meta.title : '')));
     html += '<p class="admin-note" id="ctlNow">' + esc(t('screenCtl.now')) + ': <b style="color:var(--gold-l)">' + esc(nowTxt) + '</b></p>';
     html += '<div class="ctl-grid" id="ctlAwardList">';
     if (!meta.awards.length) html += '<div class="award-empty">' + esc(t('admin.awards.empty')) + '</div>';
@@ -1306,6 +1423,7 @@
   }
   /* ── v2.1 — 스크린 수상 결과 고정 · 🔄 기본 스크린 (방장·MC 전용) ── */
   function setScreenResultLocal(kind, award, winner, message) {
+    meta.screenMode = 'award';               /* v2.2 — 수상 결과 고정 화면 */
     meta.result = {
       kind: kind === 'award' ? 'award' : 'give',
       award: String(award || '').slice(0, 60),
@@ -1316,6 +1434,7 @@
     meta.announce = null;                    /* 상 건네기 결과가 두구두구 발표 화면을 대체 */
   }
   function applyScreenResetLocal() {
+    meta.screenMode = 'main';                /* v2.2 — 🔄 기본 스크린 = 행사 정보 메인 화면으로 복귀 */
     meta.result = null;
     meta.announce = null;
     meta.cursor = -1;                        /* 다음 스크린 클릭은 다시 목록 맨 위부터 */
@@ -1698,11 +1817,17 @@
     if (!dom.bgmBar) return;
     dom.bgmBar.classList.toggle('bgm-collapsed', !!bgm.collapsed);
     if (dom.bgmToggleBtn) {
-      dom.bgmToggleBtn.textContent = bgm.collapsed ? '▸' : '▾';
+      dom.bgmToggleBtn.textContent = bgm.collapsed ? '▼' : '▲';
       dom.bgmToggleBtn.setAttribute('aria-expanded', bgm.collapsed ? 'false' : 'true');
+      dom.bgmToggleBtn.setAttribute('aria-label', t('bgm.toggle'));
+      dom.bgmToggleBtn.title = t('bgm.toggle');
+    }
+    if (dom.bgmPopBtn) {
+      dom.bgmPopBtn.setAttribute('aria-label', t('bgm.pop'));
+      dom.bgmPopBtn.title = t('bgm.pop');
     }
     if (dom.bgmPlayHint) dom.bgmPlayHint.classList.toggle('off', !!bgm.hintHidden || !!bgm.collapsed);
-    if (dom.bgmLabel) dom.bgmLabel.textContent = bgm.collapsed ? '🎵' : ('🎵 ' + t('bgm.label'));
+    if (dom.bgmLabel) dom.bgmLabel.textContent = '🎵 ' + t('bgm.label');
   }
   /* 미니 BGM 바: 맵에서 YouTube 화면일 때만 노출 · 무대 보기/영상 창이 열려 있으면 pip만 잠시 정지 */
   function syncBgmBar() {
@@ -1713,6 +1838,7 @@
     dom.bgmBar.classList.toggle('hidden', !showBar);
     if (!showBar) {
       if (bgm.sig !== 'stop') { bgm.sig = 'stop'; try { dom.bgmFrame.removeAttribute('src'); } catch (e) {} }
+      syncBuiltinBgm('bgm-bar-off');           /* v2.2 — YouTube 미니 바가 없으면 내장 BGM 복귀 */
       return;
     }
     var mode = (stageViewOpen || videoModalOpen) ? 'off' : 'on';
@@ -1725,7 +1851,173 @@
       } catch (e) {}
     }
     updateBgmBar();
+    syncBuiltinBgm('bgm-bar');                 /* v2.2 — 영상/미니 바가 떠 있는 동안 내장 BGM 은 pause */
   }
+
+  /* ══════════════════════════════════════════════════════════════════════
+     v2.2 — 내장 배경음악(BGM) — assets/bgm.m4a (3분 40초 · loop 자동 반복 · 기본 0.28)
+     · <audio loop preload="none"> — 첫 사용자 제스처에서 최초 play() 시도(터치 정책 준수)
+     · 사용자가 🎵 버튼으로 끄면 awards_v1_bgm=false 저장 → 다시 자동 재생하지 않음
+     · 🔊/🔇 SFX 토글과 완전히 독립
+     · YouTube(무대 보기·🎬 영상 창·미니 BGM 바)가 재생/대기 중이면 잠시 pause → 닫으면 복귀
+     · 자동재생 거부(NotAllowedError)·미지원은 콘솔 에러 0건으로 조용히 대기 → 다음 터치에서 재시도
+     ══════════════════════════════════════════════════════════════════════ */
+  function bgmRawIsOff() { var r = lsGetRaw(LS.bgm); return r === 'false' || r === '"false"' || r === 'off'; }
+  function builtinBgmAudio() {
+    if (bgmBuiltin.audio) return bgmBuiltin.audio;
+    var a = dom.bgmAudio || $('bgmAudio');
+    if (!a) return null;
+    bgmBuiltin.audio = a;
+    try { a.loop = true; a.volume = BGM_VOLUME; a.preload = 'none'; } catch (e0) {}
+    try {
+      a.addEventListener('error', function () {
+        bgmBuiltin.unavailable = true; bgmBuiltin.errors++;
+        bgmBuiltin.lastError = 'media-error';
+        updateBgmBtn();
+      });
+      a.addEventListener('play', function () { updateBgmBtn(); });
+      a.addEventListener('pause', function () { updateBgmBtn(); });
+      a.addEventListener('playing', function () { updateBgmBtn(); });
+      /* loop 이든 브라우저가 ended 를 보내든 항상 처음부터 다시 — 끊김 없는 반복 */
+      a.addEventListener('ended', function () {
+        bgmBuiltin.endedCount++;
+        if (builtinBgmWanted()) {
+          try { a.currentTime = 0; } catch (e1) {}
+          builtinBgmAttempt('ended');
+        }
+        updateBgmBtn();
+      });
+    } catch (e) {}
+    return a;
+  }
+  /* YouTube 영상(무대 보기 YouTube · 🎬 영상 창 · 유튜브 미니 BGM 바)이 재생/대기 중이면 내장 BGM 은 잠시 멈춤 */
+  function ytAudioHoldsBuiltin() {
+    if (videoModalOpen) return true;
+    if (stageViewOpen && screenKind() === 'youtube' && !!bgmYtId()) return true;
+    if (currentScreen === 'map' && !!bgmYtId() && !bgm.closed && !stageViewOpen && !videoModalOpen) return true;
+    return false;
+  }
+  function builtinBgmWanted() { return !!(bgmBuiltin.on && !bgmBuiltin.unavailable && !ytAudioHoldsBuiltin()); }
+  function builtinBgmPlaying() { var a = bgmBuiltin.audio; return !!(a && !a.paused && !a.ended); }
+  function builtinBgmState() {
+    var a = builtinBgmAudio();
+    return {
+      on: bgmBuiltin.on, playing: builtinBgmPlaying(), paused: a ? !!a.paused : null,
+      held: ytAudioHoldsBuiltin(), wanted: builtinBgmWanted(),
+      volume: a ? Math.round(a.volume * 100) / 100 : null,
+      loop: a ? !!a.loop : null,
+      preload: a ? (a.getAttribute('preload') || '') : '',
+      src: a ? (a.getAttribute('src') || '') : '',
+      currentSrc: a ? (a.currentSrc || '') : '',
+      currentTime: a ? Math.round(a.currentTime * 1000) / 1000 : 0,
+      duration: (a && isFinite(a.duration)) ? Math.round(a.duration * 1000) / 1000 : null,
+      readyState: a ? a.readyState : 0,
+      gestureSeen: bgmBuiltin.gestureSeen, pending: bgmBuiltin.pending,
+      blocked: bgmBuiltin.blocked, plays: bgmBuiltin.plays, pauses: bgmBuiltin.pauses,
+      endedCount: bgmBuiltin.endedCount, errors: bgmBuiltin.errors,
+      unavailable: bgmBuiltin.unavailable, lastError: bgmBuiltin.lastError, lastReason: bgmBuiltin.lastReason
+    };
+  }
+  function updateBgmBtn() {
+    if (!dom.bgmBtn) return;
+    var playing = builtinBgmPlaying();
+    dom.bgmBtn.classList.toggle('bgm-off', !bgmBuiltin.on);
+    dom.bgmBtn.classList.toggle('bgm-playing', playing);
+    dom.bgmBtn.setAttribute('aria-pressed', bgmBuiltin.on ? 'true' : 'false');
+    dom.bgmBtn.setAttribute('data-bgm-on', bgmBuiltin.on ? '1' : '0');
+    dom.bgmBtn.setAttribute('data-bgm-playing', playing ? '1' : '0');
+    dom.bgmBtn.setAttribute('aria-label', t('music.toggle'));
+    dom.bgmBtn.title = bgmBuiltin.on ? t('music.onTitle') : t('music.offTitle');
+    if (dom.bgmIcon) dom.bgmIcon.textContent = '🎵';
+  }
+  function builtinBgmAttempt(reason) {
+    var a = builtinBgmAudio();
+    if (!a) { updateBgmBtn(); return false; }
+    if (!builtinBgmWanted()) { updateBgmBtn(); return false; }
+    /* 오프라인(비행기 모드 등)에선 3.5MB 스트리밍 요청을 보내지 않고 조용히 대기 → online 이벤트에 재시도 */
+    try { if (typeof navigator !== 'undefined' && navigator.onLine === false) { bgmBuiltin.lastReason = 'offline'; updateBgmBtn(); return false; } } catch (eOff) {}
+    if (!a.paused) { updateBgmBtn(); return true; }
+    if (bgmBuiltin.pending) return false;
+    bgmBuiltin.pending = true;
+    bgmBuiltin.lastReason = reason || '';
+    try { a.loop = true; a.volume = BGM_VOLUME; } catch (e0) {}
+    var p;
+    try { p = a.play(); } catch (e) {
+      bgmBuiltin.pending = false; bgmBuiltin.blocked++;
+      bgmBuiltin.lastError = String((e && e.message) || e);
+      updateBgmBtn(); return false;
+    }
+    if (p && typeof p.then === 'function') {
+      p.then(function () {
+        bgmBuiltin.pending = false; bgmBuiltin.plays++; bgmBuiltin.lastError = '';
+        if (!builtinBgmWanted()) { try { a.pause(); bgmBuiltin.pauses++; } catch (e1) {} }
+        updateBgmBtn();
+      }).catch(function (err) {
+        bgmBuiltin.pending = false;
+        var name = (err && err.name) || '';
+        if (name === 'NotAllowedError') bgmBuiltin.blocked++;
+        else if (name === 'AbortError') { /* pause() 로 중단된 재생 시도 — 정상 흐름 */ }
+        else { bgmBuiltin.errors++; bgmBuiltin.unavailable = true; }
+        bgmBuiltin.lastError = name || String(err || '');
+        updateBgmBtn();
+      });
+    } else {
+      bgmBuiltin.pending = false; bgmBuiltin.plays++; updateBgmBtn();
+    }
+    return !a.paused;
+  }
+  function builtinBgmPause(reason) {
+    var a = builtinBgmAudio();
+    if (!a) return;
+    if (reason) bgmBuiltin.lastReason = reason;
+    if (!a.paused) { try { a.pause(); bgmBuiltin.pauses++; } catch (e) {} }
+    updateBgmBtn();
+  }
+  /* 내장 BGM 상태를 현재 화면(무대 보기/영상 창/미니 BGM 바/화면 종류)에 맞춤 */
+  function syncBuiltinBgm(reason) {
+    var a = builtinBgmAudio();
+    if (!a) { updateBgmBtn(); return; }
+    if (builtinBgmWanted()) {
+      if (bgmBuiltin.gestureSeen) builtinBgmAttempt(reason || 'sync');
+    } else {
+      if (reason) bgmBuiltin.lastReason = ytAudioHoldsBuiltin() ? 'yt-hold' : reason;
+      if (!a.paused) {
+        try { a.pause(); bgmBuiltin.pauses++; } catch (e) {}
+      } else if (bgmBuiltin.pending) {
+        /* 로딩 중이던 play() 취소 → AbortError 는 조용히 무시 */
+        try { a.pause(); } catch (e2) {}
+      }
+    }
+    updateBgmBtn();
+  }
+  /* 첫 사용자 제스처(포인터·터치·키보드·클릭) — 그제서야 play() 시도 (터치 정책) */
+  function builtinBgmGesture(e) {
+    if (e && e.target && e.target.closest && e.target.closest('#bgmBtn')) return;
+    bgmBuiltin.gestureSeen = true;
+    if (builtinBgmWanted() && !builtinBgmPlaying() && !bgmBuiltin.pending) builtinBgmAttempt('gesture');
+    updateBgmBtn();
+  }
+  function bindBuiltinBgmUnlock() {
+    var opts = { capture: true, passive: true };
+    ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(function (ev) {
+      try { window.addEventListener(ev, builtinBgmGesture, opts); } catch (e) {}
+    });
+    /* 오프라인으로 대기하던 중 연결이 돌아오면 재개 (제스처가 이미 있은 경우만) */
+    try { window.addEventListener('online', function () { syncBuiltinBgm('online'); }); } catch (e2) {}
+  }
+  function setBuiltinBgm(on, silent) {
+    bgmBuiltin.on = !!on;
+    lsSet(LS.bgm, bgmBuiltin.on);
+    if (bgmBuiltin.on) {
+      bgmBuiltin.gestureSeen = true;      /* 사용자가 직접 켠 것 = 사용자 제스처 */
+      if (builtinBgmWanted()) builtinBgmAttempt('toggle-on');
+    } else {
+      builtinBgmPause('toggle-off');
+    }
+    updateBgmBtn();
+    if (!silent) showToast(bgmBuiltin.on ? t('toast.musicOn') : t('toast.musicOff'), 1600);
+  }
+  function toggleBuiltinBgm() { setBuiltinBgm(!bgmBuiltin.on); return bgmBuiltin.on; }
   function openVideoModal(vid) {
     vid = vid || bgmYtId();
     if (!vid) return false;
@@ -1809,6 +2101,12 @@
         dom.svAwardName.textContent = meta.announce.name || '—';
         if (dom.svAwardWinner) dom.svAwardWinner.textContent = (meta.announce.candidates && meta.announce.candidates.length) ? (t('screen.candidates') + ' ' + meta.announce.candidates.join(' · ')) : '';
         if (dom.svAwardComment) dom.svAwardComment.textContent = '';
+      } else if ((meta.screenMode || 'main') === 'main') {
+        /* v2.2 — 기본 스크린 = 행사 정보 메인 (상 이름·후보·수상자 미표시) */
+        var mi = mainScreenInfo();
+        dom.svAwardName.textContent = mi.title || '—';
+        if (dom.svAwardWinner) dom.svAwardWinner.textContent = mi.subtitle || '';
+        if (dom.svAwardComment) dom.svAwardComment.textContent = [mi.date, mi.line].filter(function (x) { return !!x; }).join(' · ');
       } else {
         dom.svAwardName.textContent = aw ? (aw.name || '—') : (currentScreenLine() || '—');
         if (dom.svAwardWinner) dom.svAwardWinner.textContent = aw && aw.winner ? ('🏆 ' + aw.winner) : '';
@@ -2394,42 +2692,39 @@
       c.fillText(forStageView ? t('screen.discordStage') : t('screen.discordMap'), cx, s.y + s.h * 0.83);
       return;
     }
-    /* ⑥ 기본: 제목 · 현재 부문 · 수상자 */
+    /* ⑥ v2.2 — 기본(메인) 화면: 행사 정보 메인만 표시
+       ★ AWARDS NIGHT ★ · 제목 · 부제 · 날짜 · 현재 무대 스크린 문구(있을 때만) — 상 이름·후보·수상자는 절대 표시하지 않음 */
+    var mInfo = mainScreenInfo();
     c.textAlign = 'center'; c.textBaseline = 'alphabetic';
     c.fillStyle = p.gold;
     c.font = fontSmall(11);
     c.fillText('★  AWARDS NIGHT  ★', cx, s.y + 20);
-    var title = meta.title || '';
+    var title = mInfo.title || '';
     var fs = fitSize(c, title, s.w - 28, 700, 24, 13);
     c.font = fontPx(fs, 700);
     c.fillStyle = '#fff7e6';
-    c.fillText(ellipsize(c, title, s.w - 28), cx, s.y + 46);
-    c.fillStyle = p.gold; c.globalAlpha = 0.7; c.fillRect(s.x + 32, s.y + 55, s.w - 64, 1.5); c.globalAlpha = 1;
-    var line = currentScreenLine() || t('screen.empty');
-    var fs2 = fitSize(c, line, s.w - 28, 700, 18, 11);
-    c.font = fontPx(fs2, 700);
-    c.fillStyle = p.screenText;
-    c.fillText(ellipsize(c, line, s.w - 28), cx, s.y + 78);
-    var aw = currentAward();
-    if (aw && aw.winner) {
-      var wtxt = '★ ' + aw.winner + ' ★';
-      var fs3 = fitSize(c, wtxt, s.w - 36, 700, 15, 10);
-      c.font = fontPx(fs3, 700);
-      c.fillStyle = p.screenSub;
-      c.fillText(ellipsize(c, wtxt, s.w - 36), cx, s.y + 101);
-      if (aw.comment) {
-        c.font = fontSmall(11);
-        c.fillStyle = 'rgba(245,240,255,0.82)';
-        c.fillText(ellipsize(c, aw.comment, s.w - 30), cx, s.y + 123);
-      }
-    } else if (aw && aw.candidates && aw.candidates.length) {
-      /* v2.1 — 새 모델(수상자 미지정) 부문은 후보 목록을 보여줌 */
-      c.font = fontSmall(11); c.fillStyle = 'rgba(245,240,255,0.82)';
-      c.fillText(ellipsize(c, t('screen.candidates') + ' ' + aw.candidates.join(' · '), s.w - 30), cx, s.y + 104);
-    } else {
-      c.font = fontSmall(11);
-      c.fillStyle = 'rgba(245,240,255,0.7)';
-      c.fillText(t('screen.empty'), cx, s.y + 104);
+    c.fillText(ellipsize(c, title, s.w - 28), cx, s.y + 47);
+    c.fillStyle = p.gold; c.globalAlpha = 0.7; c.fillRect(s.x + 32, s.y + 56, s.w - 64, 1.5); c.globalAlpha = 1;
+    if (mInfo.subtitle) {
+      var fs2 = fitSize(c, mInfo.subtitle, s.w - 28, 700, 16, 10);
+      c.font = fontPx(fs2, 700);
+      c.fillStyle = p.screenText;
+      c.fillText(ellipsize(c, mInfo.subtitle, s.w - 28), cx, s.y + 78);
+    }
+    if (mInfo.date) {
+      var fd = fitSize(c, mInfo.date, s.w - 28, 400, 11, 8, 'Galmuri9, Galmuri11, sans-serif');
+      c.font = fontSmall(fd);
+      c.fillStyle = p.gold;
+      c.fillText(ellipsize(c, mInfo.date, s.w - 28), cx, s.y + (mInfo.subtitle ? 100 : 80));
+    }
+    if (mInfo.line) {
+      var fl = fitSize(c, mInfo.line, s.w - 32, 700, 15, 10);
+      c.font = fontPx(fl, 700);
+      c.fillStyle = '#ffe9a8';
+      c.fillText(ellipsize(c, mInfo.line, s.w - 32), cx, s.y + ((mInfo.subtitle && mInfo.date) ? 123 : ((mInfo.subtitle || mInfo.date) ? 106 : 84)));
+    }
+    if (!mInfo.subtitle && !mInfo.date && !mInfo.line) {
+      c.fillStyle = p.gold; c.globalAlpha = 0.6; c.fillRect(cx - 16, s.y + 104, 32, 2); c.globalAlpha = 1;
     }
   }
 
@@ -3589,6 +3884,7 @@
     tip(dom.onlineBtn, 'hud.online'); tip(dom.ticketBtn, 'hud.ticket'); tip(dom.adminBtn, 'hud.admin');
     tip(dom.giveBtn, 'hud.give');
     updateSfxBtn();
+    updateBgmBtn();
     tip(dom.chatToggleBtn, 'chat.toggle'); tip(dom.quickToggleBtn, 'chat.quickToggle');
     tip(dom.stageViewBtn, 'stageView.title'); tip(dom.joyToggle, 'joy.toggle');
     updateAllMetaUI();
@@ -3714,7 +4010,7 @@
     if (dom.lobbyTitle) dom.lobbyTitle.textContent = meta.title;
     if (dom.lobbySubtitle) dom.lobbySubtitle.textContent = meta.subtitle;
     if (dom.hudTitle) dom.hudTitle.textContent = meta.title;
-    if (dom.hudNow) dom.hudNow.textContent = '🏆 ' + currentScreenLine();
+    if (dom.hudNow) dom.hudNow.textContent = hudNowText();
     document.title = (meta.title || '온라인 시상식') + ' · 온라인 시상식 무대';
     updateMcUi();
     if (stageViewOpen) refreshStageView();
@@ -4588,7 +4884,6 @@
         for (var i = 0; i < meta.awards.length; i++) if (meta.awards[i].id === modalState.editingAwardId) { found = meta.awards[i]; foundIdx = i; }
         if (found) {
           found.name = name.slice(0, 60); found.candidates = cands; found.comment = comment;
-          if (foundIdx === (meta.currentAward || 0)) meta.screenLine = found.name;
           if (meta.announce && meta.announce.index === foundIdx) { meta.announce.name = found.name; meta.announce.candidates = cands.slice(); }
           modalState.editingAwardId = null;
           commitMeta({ silentAdmin: true });
@@ -4597,7 +4892,6 @@
       } else {
         var newAward = { id: 'a-' + Date.now().toString(36) + uidShort(), name: name.slice(0, 60), winner: '', comment: comment, candidates: cands };
         meta.awards.push(newAward);
-        if (!meta.screenLine) meta.screenLine = newAward.name;
         commitMeta({ silentAdmin: true });
         showToast(t('admin.awards.added'));
       }
@@ -4637,13 +4931,12 @@
     }
     if (meta.awards.length) {
       meta.currentAward = clamp(meta.currentAward || 0, 0, meta.awards.length - 1);
-      if (idx === (meta.currentAward || 0) || !meta.screenLine) meta.screenLine = meta.awards[meta.currentAward].name || '';
     } else {
       meta.currentAward = 0;
-      meta.screenLine = '';
       meta.cursor = -1;
       meta.announce = null;
     }
+    if (!meta.result && !meta.announce) meta.screenMode = 'main';
     modalState.deleteConfirmId = null;
     modalState.editingAwardId = null;
     commitMeta({ silentAdmin: true });
@@ -4924,6 +5217,8 @@
     html += '<div class="admin-data-block"><b>' + esc(t('admin.data.backup')) + '</b><p class="admin-note" style="margin:0">' + esc(t('admin.data.backupDesc')) + '</p><button type="button" class="btn sm primary" id="dtBackup">' + esc(t('admin.data.backup')) + '</button></div>';
     html += '<div class="admin-data-block"><b>' + esc(t('admin.data.restore')) + '</b><p class="admin-note" style="margin:0">' + esc(t('admin.data.restoreDesc')) + '</p><label class="btn sm" for="dtFile">' + esc(t('admin.data.restore')) + '</label><input id="dtFile" class="visually-hidden" type="file" accept="application/json,.json"></div>';
     html += '<div class="admin-data-block"><b>' + esc(t('admin.data.reset')) + '</b><p class="admin-note" style="margin:0">' + esc(t('admin.data.resetDesc')) + '</p><button type="button" class="btn sm danger" id="dtReset">' + esc(t('admin.data.reset')) + '</button></div>';
+    /* v2.2 — 내장 BGM 출처 크레딧 (관리 하단 작은 줄) */
+    html += '<p class="admin-note admin-credit" id="adminBgmCredit">🎵 ' + esc(t('credit.bgmLabel')) + ': <a href="https://youtu.be/Zg9N0aG4MNc" target="_blank" rel="noopener noreferrer">Soon\'s BGM (길순의 방송BGM)</a> · ' + esc(t('credit.bgmTitle')) + '</p>';
     body.innerHTML = html;
     $('dtBackup').addEventListener('click', exportBackup);
     $('dtFile').addEventListener('change', function (e) {
@@ -5362,6 +5657,10 @@
     dom.giveBtn = $('giveBtn');
     dom.sfxBtn = $('sfxBtn');
     dom.sfxIcon = $('sfxIcon');
+    dom.bgmBtn = $('bgmBtn');
+    dom.bgmIcon = $('bgmIcon');
+    dom.bgmAudio = $('bgmAudio');
+    dom.drumAudio = $('drumAudio');
     dom.ctxWrap = $('ctxWrap');
     dom.ctxBtn = $('ctxBtn');
     dom.stageViewBtn = $('stageViewBtn');
@@ -5406,6 +5705,7 @@
     dom.bgmPlayHint = $('bgmPlayHint');
     dom.bgmLabel = $('bgmLabel');
     dom.bgmToggleBtn = $('bgmToggleBtn');
+    dom.bgmPopBtn = $('bgmPopBtn');
     dom.bgmCloseBtn = $('bgmCloseBtn');
     dom.drinkDock = $('drinkDock');
     dom.drinkDockName = $('drinkDockName');
@@ -5462,6 +5762,13 @@
     dom.adminBtn.addEventListener('click', openAdminModal);
     if (dom.sfxBtn) dom.sfxBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleSfx(); });
     bindSfxUnlock();                     /* v2.1 — 첫 사용자 제스처에서 AudioContext 생성·resume */
+    if (dom.bgmBtn) dom.bgmBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      /* 첫 제스처가 바로 🎵 버튼이면(아직 시작 전 · ON 상태) 끄지 않고 재생을 시작 */
+      if (bgmBuiltin.on && !bgmBuiltin.gestureSeen && !ytAudioHoldsBuiltin()) { bgmBuiltin.gestureSeen = true; builtinBgmAttempt('btn-first'); return; }
+      toggleBuiltinBgm();
+    });
+    bindBuiltinBgmUnlock();              /* v2.2 — 첫 사용자 제스처에서 내장 BGM 시작 시도 */
     dom.ctxBtn.addEventListener('click', function () { performCtxAction(dom.ctxBtn.dataset.act); });
     dom.sipBtn.addEventListener('click', sipDrink);
     dom.reorderBtn.addEventListener('click', openDrinkModal);
@@ -5504,6 +5811,12 @@
       bgm.closed = true;
       syncBgmBar();
       showToast(t('bgm.closed'), 1800);
+    });
+    /* v2.2 — ↗ 크게 보기: 미니 플레이어의 같은 영상을 큰 🎬 영상 창(모달)으로 열기 */
+    if (dom.bgmPopBtn) dom.bgmPopBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var id = bgmYtId();
+      if (id) openVideoModal(id);
     });
     if (dom.bgmBar) dom.bgmBar.addEventListener('pointerdown', function () { if (!bgm.hintHidden) { bgm.hintHidden = true; updateBgmBar(); } });
     /* 빠른 감정표현 (아래 바 · 무대 보기 공용) + 던지기 */
@@ -5653,11 +5966,12 @@
         adminTab: modalState.adminTab,
         meta: {
           title: meta.title, subtitle: meta.subtitle, date: meta.date, screenLine: meta.screenLine,
+          screenMode: meta.screenMode || 'main',
           currentAward: meta.currentAward,
           awards: meta.awards.map(function (a) { return { id: a.id, name: a.name, winner: a.winner, comment: a.comment, candidates: (a.candidates || []).slice() }; }),
           gift: { title: meta.gift.title, message: meta.gift.message, allowGiftDownload: !!meta.gift.allowGiftDownload, hasImage: !!meta.gift.image, imageLen: (meta.gift.image || '').length }
         },
-        screenText: { line: currentScreenLine(), award: currentAwardName() },
+        screenText: { line: currentScreenLine(), award: currentAwardName(), main: mainScreenInfo(), hudNow: dom.hudNow ? dom.hudNow.textContent : '' },
         profile: { avatar: profile.avatar, nickname: profile.nickname, ticketSeat: profile.ticketSeat },
         player: {
           x: Math.round(player.x * 10) / 10, y: Math.round(player.y * 10) / 10, dir: player.dir,
@@ -5708,15 +6022,18 @@
         dockH: document.documentElement.style.getPropertyValue('--dock-h'),
         /* v2.1 상태 */
         sfx: sfxState(),
+        /* v2.2 상태 — 내장 배경음악 */
+        builtinBgm: builtinBgmState(),
         screenResult: meta.result ? { kind: meta.result.kind, award: meta.result.award, winner: meta.result.winner, message: meta.result.message, ts: meta.result.ts } : null,
         announce: meta.announce ? { index: meta.announce.index, name: meta.announce.name, candidates: (meta.announce.candidates || []).slice(), ts: meta.announce.ts } : null,
         cursor: meta.cursor,
         nickCache: JSON.parse(JSON.stringify(nickCache || {})),
         svResetBtnHidden: dom.svResetBtn ? dom.svResetBtn.classList.contains('hidden') : null,
+        svAward: { name: dom.svAwardName ? dom.svAwardName.textContent : '', winner: dom.svAwardWinner ? dom.svAwardWinner.textContent : '', comment: dom.svAwardComment ? dom.svAwardComment.textContent : '' },
         giveResetBtnExists: !!$('giveResetBtn'),
         svReactionBadges: dom.svReactions ? dom.svReactions.children.length : 0,
         videoModalOpen: videoModalOpen,
-        bgm: { hidden: dom.bgmBar ? dom.bgmBar.classList.contains('hidden') : null, collapsed: !!bgm.collapsed, closed: !!bgm.closed, id: bgm.id, sig: bgm.sig, frameSrc: dom.bgmFrame ? (dom.bgmFrame.getAttribute('src') || '') : '', hintShown: !!(dom.bgmPlayHint && !dom.bgmPlayHint.classList.contains('off')), label: dom.bgmLabel ? dom.bgmLabel.textContent : '' }
+        bgm: { hidden: dom.bgmBar ? dom.bgmBar.classList.contains('hidden') : null, collapsed: !!bgm.collapsed, closed: !!bgm.closed, id: bgm.id, sig: bgm.sig, frameSrc: dom.bgmFrame ? (dom.bgmFrame.getAttribute('src') || '') : '', hintShown: !!(dom.bgmPlayHint && !dom.bgmPlayHint.classList.contains('off')), label: dom.bgmLabel ? dom.bgmLabel.textContent : '', popBtn: !!dom.bgmPopBtn, toggleText: dom.bgmToggleBtn ? dom.bgmToggleBtn.textContent : '' }
       };
     },
     enterMap: function () { enterMap(); },
@@ -5793,6 +6110,9 @@
     toggleSfx: toggleSfx,
     sfxPlay: sfxPlay,
     getSfxState: sfxState,
+    setBgm: function (on) { setBuiltinBgm(!!on, true); return bgmBuiltin.on; },
+    toggleBgm: toggleBuiltinBgm,
+    getBgmState: builtinBgmState,
     setJoystick: function (on) { joystick.force = true; joystick.on = !!on; applyJoystickVisibility(); return joystick.on; },
     parseYouTubeId: parseYouTubeId,
     parseGSheetEmbed: parseGSheetEmbed,
