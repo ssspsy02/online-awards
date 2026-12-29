@@ -1,6 +1,6 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v1.1 — styles.css
-   · 3 테마(로열 골드 · 벨벳 버건디 · 미드나잇 블루) CSS 변수
+   🏆 온라인 시상식 무대 v2.3 — styles.css
+   · v2.3: 기본(로열 골드 · 레드·골드) 테마 단일 고정 — 다른 테마 변수·선택 UI 제거
    · 로비 / HUD / 모달 / 팝업 / 토스트 · 모바일(390) ~ 데스크톱(1280) 대응
    · awards-protect: 일반 우클릭·드래그·길게 눌러 저장 방지 (공식 저장 버튼은 JS로 동작)
    ════════════════════════════════════════════════════════════════════════ */
@@ -16,6 +16,8 @@
   --font-tiny: 'Galmuri7', 'Galmuri9', sans-serif;
 }
 
+/* v2.3 — 기본(로열 골드 · 레드·골드) 테마 단일 고정. :root 기본값과 royal 변수 동일 */
+:root,
 html[data-theme='royal'] {
   --bg: #120d24; --bg2: #1d1538;
   --panel-top: #261b4a; --panel: #181030; --panel-2: #211741;
@@ -24,24 +26,6 @@ html[data-theme='royal'] {
   --text: #f8f2e6; --muted: #bbb0d4;
   --accent: #ff7a93; --accent2: #7ce0ff;
   --crimson: #9c1e3a;
-}
-html[data-theme='velvet'] {
-  --bg: #1b0a10; --bg2: #2b1019;
-  --panel-top: #3a1422; --panel: #240d16; --panel-2: #32121d;
-  --line: rgba(230, 184, 98, 0.42); --line-strong: rgba(230, 184, 98, 0.72);
-  --gold: #e6b862; --gold-d: #a9762f; --gold-l: #ffe6ad;
-  --text: #fbeee9; --muted: #cfa9ad;
-  --accent: #ff8a8a; --accent2: #ffc2cf;
-  --crimson: #7e1224;
-}
-html[data-theme='midnight'] {
-  --bg: #06101f; --bg2: #0c1f3a;
-  --panel-top: #102b52; --panel: #0a1a33; --panel-2: #0e2445;
-  --line: rgba(232, 200, 106, 0.42); --line-strong: rgba(232, 200, 106, 0.72);
-  --gold: #e8c86a; --gold-d: #a98a37; --gold-l: #ffedb5;
-  --text: #eef5ff; --muted: #a5bcdc;
-  --accent: #6fc3ff; --accent2: #9ee7ff;
-  --crimson: #1c4f8f;
 }
 
 * { box-sizing: border-box; }
@@ -109,27 +93,23 @@ canvas { display: block; }
   margin: 0; font-size: clamp(13px, 3.6vw, 18px); color: #f2e6ff;
   text-shadow: 0 2px 8px rgba(0,0,0,.75); max-width: 90vw; word-break: keep-all; overflow-wrap: anywhere;
 }
-.lobby-themes {
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
-  margin-top: 10px; max-width: 92vw;
+/* v2.3 — 로비 🎵 BGM 제어 버튼 (상단 오른쪽 · 🌐 왼쪽 · 맵 HUD 🎵 과 같은 상태 공유) */
+.lobby-top .hud-btn.hud-bgm.lobby-bgm-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  width: auto; min-width: 40px; padding: 0 12px 0 10px;
+  font-family: var(--font-small); font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+  color: #fff3d6;
 }
-.theme-choice {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 8px 12px; border-radius: 999px;
-  border: 1.5px solid rgba(255, 240, 200, 0.35);
-  background: rgba(18, 11, 36, 0.72);
-  color: #f6efe2; font-family: inherit; font-size: 12px; font-weight: 400;
-  cursor: pointer; backdrop-filter: blur(5px);
-  transition: transform .12s ease, border-color .15s ease, background .15s ease;
-  min-height: 34px;
+.lobby-top .hud-btn.hud-bgm.lobby-bgm-btn .bgm-dot {
+  position: static; width: 8px; height: 8px; margin-left: 1px;
+  box-shadow: 0 0 0 1.5px rgba(16, 10, 32, 0.92);
 }
-.theme-choice:active { transform: scale(0.96); }
-.theme-choice.active {
-  border-color: #fff4c9;
-  background: linear-gradient(180deg, var(--gold-l), var(--gold));
-  color: #2a1a06; font-weight: 700;
-  box-shadow: 0 3px 0 var(--gold-d), 0 6px 16px rgba(0,0,0,.4);
+.lobby-top .hud-btn.hud-bgm.lobby-bgm-btn.bgm-playing .bgm-dot {
+  background: #7dffa8; box-shadow: 0 0 0 1.5px rgba(16, 10, 32, 0.92), 0 0 6px rgba(125, 255, 168, 0.95);
+  animation: lobbyBgmPulse 1.6s ease-in-out infinite;
 }
+.lobby-top .hud-btn.hud-bgm.lobby-bgm-btn.bgm-off { color: rgba(255, 243, 214, 0.72); }
+@keyframes lobbyBgmPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 #enterBtn { margin-top: 8px; }
 .btn-big { min-height: 52px; padding: 12px 28px; font-size: clamp(15px, 4.1vw, 18px); border-radius: 16px; }
 .lobby-hint {
@@ -892,7 +872,6 @@ body.stage-view-open #mapCanvas { filter: brightness(0.45) saturate(0.8); }
   .chat-panel { max-height: min(42vh, 340px); }
   .sv-title { font-size: 13px; }
   .lobby-inner { gap: 8px; padding-left: 14px; padding-right: 14px; }
-  .theme-choice { padding: 7px 10px; font-size: 11px; }
   .pop { right: 8px; }
 }
 

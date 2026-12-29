@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>온라인 시상식 무대 · ONLINE AWARDS</title>
-  <meta name="description" content="온라인 시상식 무대 v2.2 — 레드카펫 입장, 시상식 무대와 관객석, 가상 조이스틱, 무대 보기(YouTube·PPT·Discord), 채팅·감정표현·꽃/토마토 던지기, MC 상 건네기, Web Audio 합성 효과음(🔊/🔇), 내장 배경음악(🎵 BGM 반복재생)까지 함께 즐기는 도트 시상식 웹앱">
+  <meta name="description" content="온라인 시상식 무대 v2.3 — 레드카펫 입장, 시상식 무대와 관객석, 가상 조이스틱, 무대 보기(YouTube·PPT·Discord), 채팅·감정표현·꽃/토마토 던지기, MC 상 건네기, Web Audio 합성 효과음(🔊/🔇), 로비부터 흐르는 내장 배경음악(🎵 BGM 반복재생)·기본 테마 단일 고정까지 함께 즐기는 도트 시상식 웹앱">
   <meta name="theme-color" content="#141026">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,12 +13,12 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-  <!-- v2.2 · 버전 쿼리(?v=2.2)로 HTML·JS·CSS 버전 엇갈림 방지 -->
-  <link rel="stylesheet" href="./styles.css?v=2.2">
-  <script src="./firebase-config.js?v=2.2" defer></script>
-  <script src="./i18n.js?v=2.2" defer></script>
-  <script src="./online.js?v=2.2" defer></script>
-  <script src="./app.js?v=2.2" defer></script>
+  <!-- v2.3 · 버전 쿼리(?v=2.3)로 HTML·JS·CSS 버전 엇갈림 방지 -->
+  <link rel="stylesheet" href="./styles.css?v=2.3">
+  <script src="./firebase-config.js?v=2.3" defer></script>
+  <script src="./i18n.js?v=2.3" defer></script>
+  <script src="./online.js?v=2.3" defer></script>
+  <script src="./app.js?v=2.3" defer></script>
 </head>
 <body class="awards-protect">
 
@@ -26,18 +26,15 @@
   <section id="screen-lobby" class="screen lobby" aria-label="시상식 입장 로비">
     <canvas id="lobbyCanvas" aria-hidden="true"></canvas>
     <div class="lobby-top">
-      <button id="lobbyThemeBtn" class="hud-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🎨</span></button>
+      <!-- v2.3 — 로비 🎵 BGM 제어 버튼 (맵 HUD 🎵 과 awards_v1_bgm 상태 공유 · 재생 중 초록 점) -->
+      <button id="lobbyBgmBtn" class="hud-btn hud-bgm lobby-bgm-btn" type="button" aria-label="배경음악 켜기/끄기" title="🎵 BGM 켜짐 · 눌러서 끄기" aria-pressed="true" data-bgm-on="1" data-bgm-playing="0"><span id="lobbyBgmIcon" aria-hidden="true">🎵</span><span class="lobby-bgm-label" aria-hidden="true">BGM</span><span id="lobbyBgmDot" class="bgm-dot" aria-hidden="true"></span></button>
       <button id="lobbyLangBtn" class="hud-btn" type="button" aria-label="언어 바꾸기" title="언어 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🌐</span></button>
     </div>
     <div id="lobbyInner" class="lobby-inner">
       <p class="lobby-eyebrow" data-i18n="lobby.eyebrow">AWARDS NIGHT · ONLINE</p>
       <h1 id="lobbyTitle" class="lobby-title">2026 연말시상식</h1>
       <p id="lobbySubtitle" class="lobby-sub">올해도 함께해 줘서 고마워요</p>
-      <div class="lobby-themes" id="lobbyThemes" role="group" aria-label="테마 선택" data-i18n-aria="lobby.themeGroup">
-        <button class="theme-choice" type="button" data-theme-choice="royal"><span aria-hidden="true">✨</span> <span data-i18n="theme.royal">로열 골드</span></button>
-        <button class="theme-choice" type="button" data-theme-choice="velvet"><span aria-hidden="true">🍷</span> <span data-i18n="theme.velvet">벨벳 버건디</span></button>
-        <button class="theme-choice" type="button" data-theme-choice="midnight"><span aria-hidden="true">🌌</span> <span data-i18n="theme.midnight">미드나잇 블루</span></button>
-      </div>
+      <!-- v2.3 — 테마 선택 UI 제거: 시상식 기본(로열 골드) 테마 단일 고정 -->
       <button id="enterBtn" class="btn btn-primary btn-big" type="button">🎟️ <span data-i18n="lobby.enter">시상식 입장하기</span></button>
       <p class="lobby-hint" data-i18n="lobby.hint">레드카펫을 따라 무대와 관객석으로 들어와 보세요</p>
     </div>
@@ -58,7 +55,6 @@
         <span class="hud-now" id="hudNow">🏆 올해의 주인공 상</span>
       </div>
       <div class="hud-btns">
-        <button id="themeBtn" class="hud-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🎨</span></button>
         <button id="langBtn" class="hud-btn" type="button" aria-label="언어 바꾸기" title="언어 바꾸기" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">🌐</span></button>
         <button id="sfxBtn" class="hud-btn hud-sfx" type="button" aria-label="효과음 켜기/끄기" title="효과음 켜짐 · 눌러서 끄기" aria-pressed="true" data-sfx-on="1"><span id="sfxIcon" aria-hidden="true">🔊</span></button>
         <button id="bgmBtn" class="hud-btn hud-bgm" type="button" aria-label="배경음악 켜기/끄기" title="🎵 BGM 켜짐 · 눌러서 끄기" aria-pressed="true" data-bgm-on="1" data-bgm-playing="0"><span id="bgmIcon" aria-hidden="true">🎵</span><span id="bgmDot" class="bgm-dot" aria-hidden="true"></span></button>
@@ -174,11 +170,7 @@
     </div>
   </section>
 
-  <!-- ══════════ 테마 · 언어 팝업 ══════════ -->
-  <div id="themePop" class="pop hidden" role="menu" aria-label="테마 선택">
-    <p class="pop-title" id="themePopTitle" data-i18n="pop.themeTitle">🎨 테마 선택</p>
-    <div class="pop-list" id="themePopList"></div>
-  </div>
+  <!-- ══════════ 언어 팝업 (v2.3 — 테마 팝업 제거) ══════════ -->
   <div id="langPop" class="pop lang-pop hidden" role="menu" aria-label="언어 선택">
     <p class="pop-title" id="langPopTitle" data-i18n="pop.langTitle">🌐 언어 선택</p>
     <div class="pop-list" id="langPopList"></div>
@@ -193,7 +185,8 @@
     <div id="modalPanel" class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></div>
   </div>
 
-  <!-- v2.2 — 내장 배경음악 (3분 40초 · 끝나면 끊김 없이 loop 반복 · preload="none" → 첫 재생 때 온디맨드 스트리밍, SW pre-cache 제외) -->
+  <!-- v2.2 — 내장 배경음악 (3분 40초 · 끝나면 끊김 없이 loop 반복 · preload="none" → 첫 재생 때 온디맨드 스트리밍, SW pre-cache 제외)
+       v2.3 — 로비(첫 화면) 진입 즉시 재생 시도(자동재생 허용 시 바로 재생 · 차단 시 첫 터치에 재생) -->
   <audio id="bgmAudio" src="./assets/bgm.m4a" loop preload="none" playsinline></audio>
   <!-- v2.2 — 🥁 두구두구 발표용 실제 드럼롤 SFX (사용자 제공 MP3 · 5.95초 · 141KB · 실패 시 합성 드럼롤로 폴백) -->
   <audio id="drumAudio" src="./assets/drumroll.mp3" preload="none" playsinline></audio>

@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.2 / cache awards-v5
+   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.3 / cache awards-v6
    · HTML·JS·CSS·JSON 요청은 network-first (오프라인/실패 시에만 캐시 폴백)
      → index.html 은 새 버전인데 app.js/styles.css/i18n.js/online.js 는 옛 캐시가
        섞여 실행되는 '버전 엇갈림' 차단. 등록 시 updateViaCache:'none'.
@@ -9,21 +9,22 @@
      · 🥁 두구두구 SFX(assets/drumroll.mp3 · 141KB)는 pre-cache 에 포함(오프라인도 재생) · 캐시 우선
      · Range(206) 부분 응답은 cache.put 하지 않음(200 전체 응답만 저장)
    · 모든 경로는 상대 경로('./') — 하위 경로(/online-awards/) 배포에서도 안전
-   · index.html 이 ./styles.css?v=2.2 · ./i18n.js?v=2.2 · ./firebase-config.js?v=2.2 ·
-     ./online.js?v=2.2 · ./app.js?v=2.2 로 요청 → CORE_ASSETS 도 같은 ?v=2.2 URL 로
+   · v2.3 — 기본 테마 단일 고정 · 로비부터 BGM 자동 시도/🎵 버튼 (오디오 처리 변경 없음)
+   · index.html 이 ./styles.css?v=2.3 · ./i18n.js?v=2.3 · ./firebase-config.js?v=2.3 ·
+     ./online.js?v=2.3 · ./app.js?v=2.3 로 요청 → CORE_ASSETS 도 같은 ?v=2.3 URL 로
      precache, 오프라인 매치는 ignoreSearch 로 안전 폴백
    ════════════════════════════════════════════════════════════════════════ */
-var CACHE_VERSION = 'awards-v5';
+var CACHE_VERSION = 'awards-v6';
 var CACHE_NAME = 'online-awards-' + CACHE_VERSION;
 
 var CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.2',
-  './i18n.js?v=2.2',
-  './firebase-config.js?v=2.2',
-  './online.js?v=2.2',
-  './app.js?v=2.2',
+  './styles.css?v=2.3',
+  './i18n.js?v=2.3',
+  './firebase-config.js?v=2.3',
+  './online.js?v=2.3',
+  './app.js?v=2.3',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

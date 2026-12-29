@@ -1,9 +1,9 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v2.2 — app.js
+   🏆 온라인 시상식 무대 v2.3 — app.js
    · 로비(아치·레드카펫·전구) → 시상식 무대 & 관객석 탑다운 도트 맵
    · 무대(커튼·대형 스크린·스포트라이트·연단·트로피) · 레드카펫 · 관객석 16석
    · 웰컴 드링크 바 · 웰컴 기프트 데스크 · 포토월 · 축하 방명록 · VIP 초대권
-   · 주최자 관리(행사 정보·시상 부문·무대 스크린·웰컴 기프트·데이터) · 3테마 · 4언어 UI
+   · 주최자 관리(행사 정보·시상 부문·무대 스크린·웰컴 기프트·데이터) · 기본 테마 단일 고정(v2.3) · 4언어 UI
    · v2.0: 모바일 가상 조이스틱 · 📺 무대 보기(유튜브/PPT/이미지 슬라이드/디스코드)
      · 💬 채팅 패널 · 🎤 직접 입력 수상 소감 · 빠른 감정표현 8종(통통 바운스)
      · 💐 꽃 / 🍅 토마토 던지기 · 🎤 MC 지정 · 🏆 상 건네기
@@ -14,6 +14,9 @@
      · 🎵 BGM 토글(🔊 SFX 와 독립 · awards_v1_bgm 기억) · 첫 사용자 제스처에서 시작
      · YouTube(무대 보기·🎬 영상 창·미니 BGM 바) 중에는 자동 pause → 닫으면 복귀
      · 🥁 두구두구 발표는 실제 드럼롤 MP3(assets/drumroll.mp3 · 사용자 제공) 우선 → 실패 시 합성 폴백
+   · v2.3: 테마는 기본(로열 골드 · 레드·골드) 단일 고정 — 다른 테마 UI/저장값 무시
+     · 로비(첫 화면) 진입 즉시 내장 BGM 재생 시도(자동재생 허용 시 바로 · 차단 시 0에러로 대기 → 첫 터치 1번에 재생)
+     · 로비 🎵 BGM 제어 버튼(ON/OFF + 재생 중 표시) — 맵 HUD 🎵 과 awards_v1_bgm 상태 공유 · 기기별 독립
    · 실시간 온라인(online.js · awards/{roomCode}) 훅 연결
    · 모든 배경·무대·커튼·의자·소품·UI는 Canvas/CSS 코드로 직접 그림 (AI 이미지 0)
    ════════════════════════════════════════════════════════════════════════ */
@@ -22,7 +25,7 @@
 
   /* ────────────────────────────── 기본 상수 ────────────────────────────── */
   var W = 960, H = 1280;
-  var VERSION = '2.2';
+  var VERSION = '2.3';
   var LS = {
     meta: 'awards_v1_meta',
     profile: 'awards_v1_profile',
@@ -33,8 +36,8 @@
     sfx: 'awards_v1_sfx',
     bgm: 'awards_v1_bgm'
   };
-  var THEME_IDS = ['royal', 'velvet', 'midnight'];
-  var THEME_ICON = { royal: '✨', velvet: '🍷', midnight: '🌌' };
+  /* v2.3 — 테마는 기본(로열 골드) 단일 고정. 예전 저장값·외부 값은 모두 무시한다 */
+  var DEFAULT_THEME = 'royal';
   var LANG_IDS = ['ko', 'en', 'ja', 'zh'];
   var LANG_FLAG = { ko: '🇰🇷', en: '🇺🇸', ja: '🇯🇵', zh: '🇨🇳' };
   var DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
@@ -158,7 +161,7 @@
   var SPAWN = { x: 480, y: 1176 };
   var CAM_PAD = 90;
 
-  /* ── 팔레트 (3테마) ── */
+  /* ── 팔레트 (v2.3 — 기본 로열 골드 단일 고정 · 레드·골드) ── */
   var PALETTES = {
     royal: {
       bg: '#0f0b1f', bg2: '#1b1436', sky: '#160f2e', sky2: '#251a4c', wall: '#191233', wall2: '#241a48', glow: '#3a2560',
@@ -171,37 +174,13 @@
       screenBg: '#0b0820', screenText: '#ffe9a8', screenSub: '#f5f0ff', beam: '255,232,150',
       star: '#ffe9a8', confetti: ['#f2c95e', '#ffe9a8', '#ff7a93', '#7ce0ff', '#ffffff', '#ffb347'],
       cream: '#f7ecd9', ink: '#3a271c'
-    },
-    velvet: {
-      bg: '#1b0a10', bg2: '#2b1019', sky: '#210a13', sky2: '#3b1422', wall: '#2a0c16', wall2: '#3a1220', glow: '#5a1a2c',
-      floor: '#2b141d', floorAlt: '#321923', floorLine: '#21101a',
-      carpet: '#9a1628', carpetD: '#6d0d1b', carpetL: '#bf2439', carpetTrim: '#e2b665',
-      curtain: '#701024', curtainD: '#440915', curtainL: '#931a33', curtainTrim: '#e6b862', valance: '#7d1329',
-      gold: '#e6b862', goldD: '#a9762f', goldL: '#ffe6ad',
-      seat: '#931c36', seatD: '#5c0f22', seatL: '#bd3450',
-      wood: '#5c2a33', woodD: '#3c1a21', woodL: '#7f3f4a',
-      screenBg: '#150712', screenText: '#ffe6ad', screenSub: '#fdeceb', beam: '255,214,150',
-      star: '#ffe6ad', confetti: ['#e6b862', '#ffe6ad', '#ff6b7a', '#ffd1dc', '#ffffff', '#c98a4b'],
-      cream: '#f8ecd9', ink: '#3d221d'
-    },
-    midnight: {
-      bg: '#06101f', bg2: '#0c1f3a', sky: '#07162b', sky2: '#123159', wall: '#0a1a33', wall2: '#10294d', glow: '#1b4a86',
-      floor: '#0f223f', floorAlt: '#14294a', floorLine: '#0a1a30',
-      carpet: '#1d4b8f', carpetD: '#143568', carpetL: '#2f69bb', carpetTrim: '#e8c86a',
-      curtain: '#164582', curtainD: '#0d2a54', curtainL: '#2260ad', curtainTrim: '#e8c86a', valance: '#1a4f93',
-      gold: '#e8c86a', goldD: '#a98a37', goldL: '#ffedb5',
-      seat: '#27569a', seatD: '#153563', seatL: '#3f78c4',
-      wood: '#1f3a63', woodD: '#132846', woodL: '#2f5286',
-      screenBg: '#050d1c', screenText: '#ffedb5', screenSub: '#e9f3ff', beam: '200,228,255',
-      star: '#ffedb5', confetti: ['#e8c86a', '#ffedb5', '#6fc3ff', '#9ee7ff', '#ffffff', '#ff8fb1'],
-      cream: '#f4f0e4', ink: '#1c2a44'
     }
   };
 
   /* ────────────────────────────── 상태 ────────────────────────────── */
   var lang = 'ko';
-  var themeId = 'royal';
-  var pal = PALETTES.royal;
+  var themeId = DEFAULT_THEME;
+  var pal = PALETTES[DEFAULT_THEME];
   var currentScreen = 'lobby';
   var modalState = { open: null, adminTab: 'event', editingAwardId: null, deleteConfirmId: null, resetConfirm: false, gbSig: '', avatar: null, photo: { bg: 'gold', frame: 'star' }, adminGiftDraft: null, adminScreenDraft: null, giveDraft: null };
   var profile = { avatar: 'nekonin001', nickname: '', ticketSeat: '' };
@@ -261,6 +240,7 @@
   var BGM_VOLUME = 0.28;
   var bgmBuiltin = {
     audio: null, on: true, gestureSeen: false, pending: false,
+    bootAttempted: false, needGesture: false,
     blocked: 0, plays: 0, pauses: 0, errors: 0, unavailable: false,
     lastError: '', lastReason: '', endedCount: 0
   };
@@ -965,8 +945,9 @@
 
   /* ── localStorage 불러오기 / 저장 ── */
   function loadState() {
-    var th = lsGet(LS.theme, null);
-    themeId = THEME_IDS.indexOf(th) >= 0 ? th : 'royal';
+    /* v2.3 — 테마는 기본(로열 골드) 단일 고정: 예전 저장값(awards_v1_theme)에 무엇이 들어 있어도 무시 */
+    themeId = DEFAULT_THEME;
+    pal = PALETTES[DEFAULT_THEME];
     var lg = lsGet(LS.lang, null);
     lang = LANG_IDS.indexOf(lg) >= 0 ? lg : 'ko';
     var p = lsGet(LS.profile, null);
@@ -1856,11 +1837,14 @@
 
   /* ══════════════════════════════════════════════════════════════════════
      v2.2 — 내장 배경음악(BGM) — assets/bgm.m4a (3분 40초 · loop 자동 반복 · 기본 0.28)
-     · <audio loop preload="none"> — 첫 사용자 제스처에서 최초 play() 시도(터치 정책 준수)
+     · <audio loop preload="none">
+     · v2.3 — 로비(첫 화면) 진입 즉시 play() 시도(boot)
+       · 브라우저가 자동재생을 허용하면 로비 뜨자마자 바로 재생
+       · 정책(NotAllowedError)으로 차단되면 콘솔 에러 0건으로 조용히 대기 → 첫 터치(로비 🎵 버튼·화면·입장 버튼) 1번에 즉시 재생
      · 사용자가 🎵 버튼으로 끄면 awards_v1_bgm=false 저장 → 다시 자동 재생하지 않음
      · 🔊/🔇 SFX 토글과 완전히 독립
      · YouTube(무대 보기·🎬 영상 창·미니 BGM 바)가 재생/대기 중이면 잠시 pause → 닫으면 복귀
-     · 자동재생 거부(NotAllowedError)·미지원은 콘솔 에러 0건으로 조용히 대기 → 다음 터치에서 재시도
+     · 미지원·치명 오류는 콘솔 에러 0건으로 조용히 대기
      ══════════════════════════════════════════════════════════════════════ */
   function bgmRawIsOff() { var r = lsGetRaw(LS.bgm); return r === 'false' || r === '"false"' || r === 'off'; }
   function builtinBgmAudio() {
@@ -1913,27 +1897,36 @@
       duration: (a && isFinite(a.duration)) ? Math.round(a.duration * 1000) / 1000 : null,
       readyState: a ? a.readyState : 0,
       gestureSeen: bgmBuiltin.gestureSeen, pending: bgmBuiltin.pending,
+      bootAttempted: bgmBuiltin.bootAttempted, needGesture: bgmBuiltin.needGesture,
       blocked: bgmBuiltin.blocked, plays: bgmBuiltin.plays, pauses: bgmBuiltin.pauses,
       endedCount: bgmBuiltin.endedCount, errors: bgmBuiltin.errors,
       unavailable: bgmBuiltin.unavailable, lastError: bgmBuiltin.lastError, lastReason: bgmBuiltin.lastReason
     };
   }
-  function updateBgmBtn() {
-    if (!dom.bgmBtn) return;
+  function applyBgmBtnState(btn, icon) {
+    if (!btn) return;
     var playing = builtinBgmPlaying();
-    dom.bgmBtn.classList.toggle('bgm-off', !bgmBuiltin.on);
-    dom.bgmBtn.classList.toggle('bgm-playing', playing);
-    dom.bgmBtn.setAttribute('aria-pressed', bgmBuiltin.on ? 'true' : 'false');
-    dom.bgmBtn.setAttribute('data-bgm-on', bgmBuiltin.on ? '1' : '0');
-    dom.bgmBtn.setAttribute('data-bgm-playing', playing ? '1' : '0');
-    dom.bgmBtn.setAttribute('aria-label', t('music.toggle'));
-    dom.bgmBtn.title = bgmBuiltin.on ? t('music.onTitle') : t('music.offTitle');
-    if (dom.bgmIcon) dom.bgmIcon.textContent = '🎵';
+    btn.classList.toggle('bgm-off', !bgmBuiltin.on);
+    btn.classList.toggle('bgm-playing', playing);
+    btn.setAttribute('aria-pressed', bgmBuiltin.on ? 'true' : 'false');
+    btn.setAttribute('data-bgm-on', bgmBuiltin.on ? '1' : '0');
+    btn.setAttribute('data-bgm-playing', playing ? '1' : '0');
+    btn.setAttribute('aria-label', t('music.toggle'));
+    btn.title = bgmBuiltin.on ? t('music.onTitle') : t('music.offTitle');
+    if (icon) icon.textContent = '🎵';
+  }
+  /* v2.3 — 맵 HUD 🎵 과 로비 🎵 BGM 버튼이 같은 awards_v1_bgm 상태를 공유해 함께 갱신 */
+  function updateBgmBtn() {
+    applyBgmBtnState(dom.bgmBtn, dom.bgmIcon);
+    applyBgmBtnState(dom.lobbyBgmBtn, dom.lobbyBgmIcon);
   }
   function builtinBgmAttempt(reason) {
     var a = builtinBgmAudio();
     if (!a) { updateBgmBtn(); return false; }
     if (!builtinBgmWanted()) { updateBgmBtn(); return false; }
+    bgmBuiltin.bootAttempted = true;
+    /* 자동재생 차단(NotAllowedError) 뒤 아직 새 사용자 제스처가 없으면 불필요한 재시도를 막는다 */
+    if (bgmBuiltin.needGesture && !bgmBuiltin.gestureSeen) { updateBgmBtn(); return false; }
     /* 오프라인(비행기 모드 등)에선 3.5MB 스트리밍 요청을 보내지 않고 조용히 대기 → online 이벤트에 재시도 */
     try { if (typeof navigator !== 'undefined' && navigator.onLine === false) { bgmBuiltin.lastReason = 'offline'; updateBgmBtn(); return false; } } catch (eOff) {}
     if (!a.paused) { updateBgmBtn(); return true; }
@@ -1944,25 +1937,34 @@
     var p;
     try { p = a.play(); } catch (e) {
       bgmBuiltin.pending = false; bgmBuiltin.blocked++;
+      bgmBuiltin.needGesture = true;
       bgmBuiltin.lastError = String((e && e.message) || e);
       updateBgmBtn(); return false;
     }
     if (p && typeof p.then === 'function') {
       p.then(function () {
-        bgmBuiltin.pending = false; bgmBuiltin.plays++; bgmBuiltin.lastError = '';
+        bgmBuiltin.pending = false; bgmBuiltin.plays++; bgmBuiltin.lastError = ''; bgmBuiltin.needGesture = false;
         if (!builtinBgmWanted()) { try { a.pause(); bgmBuiltin.pauses++; } catch (e1) {} }
         updateBgmBtn();
       }).catch(function (err) {
         bgmBuiltin.pending = false;
         var name = (err && err.name) || '';
-        if (name === 'NotAllowedError') bgmBuiltin.blocked++;
+        if (name === 'NotAllowedError') {
+          bgmBuiltin.blocked++;
+          bgmBuiltin.needGesture = true;
+        }
         else if (name === 'AbortError') { /* pause() 로 중단된 재생 시도 — 정상 흐름 */ }
         else { bgmBuiltin.errors++; bgmBuiltin.unavailable = true; }
         bgmBuiltin.lastError = name || String(err || '');
         updateBgmBtn();
+        /* 제스처 없이 시도한 play() 가 막힌 뒤 이미 제스처가 들어온 상태면 1번만 즉시 재시도 */
+        if (name === 'NotAllowedError' && bgmBuiltin.gestureSeen && reason !== 'gesture-retry' && builtinBgmWanted()) {
+          bgmBuiltin.needGesture = false;
+          setTimeout(function () { builtinBgmAttempt('gesture-retry'); }, 0);
+        }
       });
     } else {
-      bgmBuiltin.pending = false; bgmBuiltin.plays++; updateBgmBtn();
+      bgmBuiltin.pending = false; bgmBuiltin.plays++; bgmBuiltin.needGesture = false; updateBgmBtn();
     }
     return !a.paused;
   }
@@ -1978,7 +1980,8 @@
     var a = builtinBgmAudio();
     if (!a) { updateBgmBtn(); return; }
     if (builtinBgmWanted()) {
-      if (bgmBuiltin.gestureSeen) builtinBgmAttempt(reason || 'sync');
+      /* v2.3 — 부팅 시 자동재생을 시도했으면(bootAttempted) 제스처 전에도 허용 여부는 브라우저가 판단 */
+      if (bgmBuiltin.gestureSeen || bgmBuiltin.bootAttempted) builtinBgmAttempt(reason || 'sync');
     } else {
       if (reason) bgmBuiltin.lastReason = ytAudioHoldsBuiltin() ? 'yt-hold' : reason;
       if (!a.paused) {
@@ -1990,19 +1993,37 @@
     }
     updateBgmBtn();
   }
-  /* 첫 사용자 제스처(포인터·터치·키보드·클릭) — 그제서야 play() 시도 (터치 정책) */
+  /* 첫 사용자 제스처(포인터·터치·키보드·클릭) — 차단(NotAllowedError)으로 대기하던 BGM 을 즉시 재생 */
   function builtinBgmGesture(e) {
-    if (e && e.target && e.target.closest && e.target.closest('#bgmBtn')) return;
+    if (e && e.target && e.target.closest && e.target.closest('#bgmBtn, #lobbyBgmBtn')) return;
     bgmBuiltin.gestureSeen = true;
+    bgmBuiltin.needGesture = false;
     if (builtinBgmWanted() && !builtinBgmPlaying() && !bgmBuiltin.pending) builtinBgmAttempt('gesture');
     updateBgmBtn();
+  }
+  /* v2.3 — 로비(첫 화면) 진입 즉시 내장 BGM 재생 시도 (awards_v1_bgm ON 일 때만 · 허용/차단은 브라우저 판단) */
+  function builtinBgmBoot() {
+    if (builtinBgmWanted()) builtinBgmAttempt('boot');
+    updateBgmBtn();
+  }
+  /* v2.3 — 🎵 버튼(로비·맵 HUD 공용) 클릭: 아직 시작 전이면 끄지 않고 재생 시작, 재생 중/꺼짐이면 ON/OFF 토글 */
+  function onBgmButtonClick(e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    if (bgmBuiltin.on && !builtinBgmPlaying() && !bgmBuiltin.pending && !bgmBuiltin.unavailable && !ytAudioHoldsBuiltin()) {
+      bgmBuiltin.gestureSeen = true;
+      bgmBuiltin.needGesture = false;
+      builtinBgmAttempt('btn-first');
+      updateBgmBtn();
+      return;
+    }
+    toggleBuiltinBgm();
   }
   function bindBuiltinBgmUnlock() {
     var opts = { capture: true, passive: true };
     ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(function (ev) {
       try { window.addEventListener(ev, builtinBgmGesture, opts); } catch (e) {}
     });
-    /* 오프라인으로 대기하던 중 연결이 돌아오면 재개 (제스처가 이미 있은 경우만) */
+    /* 오프라인으로 대기하던 중 연결이 돌아오면 재개 */
     try { window.addEventListener('online', function () { syncBuiltinBgm('online'); }); } catch (e2) {}
   }
   function setBuiltinBgm(on, silent) {
@@ -2010,6 +2031,7 @@
     lsSet(LS.bgm, bgmBuiltin.on);
     if (bgmBuiltin.on) {
       bgmBuiltin.gestureSeen = true;      /* 사용자가 직접 켠 것 = 사용자 제스처 */
+      bgmBuiltin.needGesture = false;
       if (builtinBgmWanted()) builtinBgmAttempt('toggle-on');
     } else {
       builtinBgmPause('toggle-off');
@@ -3850,21 +3872,14 @@
     }, ms || 2600);
   }
 
-  function setTheme(id) {
-    if (THEME_IDS.indexOf(id) < 0) return;
-    themeId = id;
-    pal = PALETTES[id];
-    document.documentElement.setAttribute('data-theme', id);
-    lsSet(LS.theme, id);
-    buildGround();
-    syncThemeButtons();
-    updateDrinkDock();
+  /* v2.3 — 테마는 기본(로열 골드) 단일 고정.
+     다른 테마 값이 들어와도(예전 저장값·백업·외부 호출) 항상 기본 테마로만 렌더한다. */
+  function setTheme() {
+    themeId = DEFAULT_THEME;
+    pal = PALETTES[DEFAULT_THEME];
+    document.documentElement.setAttribute('data-theme', DEFAULT_THEME);
     hidePops();
-  }
-  function syncThemeButtons() {
-    document.querySelectorAll('[data-theme-choice]').forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute('data-theme-choice') === themeId);
-    });
+    return themeId;
   }
   function setLang(id) {
     if (LANG_IDS.indexOf(id) < 0) return;
@@ -3879,8 +3894,8 @@
     document.querySelectorAll('[data-i18n-ph]').forEach(function (el) { el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph'))); });
     document.querySelectorAll('[data-i18n-aria]').forEach(function (el) { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); });
     function tip(el, key) { if (!el) return; el.title = t(key); el.setAttribute('aria-label', t(key)); }
-    tip(dom.lobbyThemeBtn, 'hud.theme'); tip(dom.lobbyLangBtn, 'hud.lang');
-    tip(dom.themeBtn, 'hud.theme'); tip(dom.langBtn, 'hud.lang');
+    tip(dom.lobbyLangBtn, 'hud.lang');
+    tip(dom.langBtn, 'hud.lang');
     tip(dom.onlineBtn, 'hud.online'); tip(dom.ticketBtn, 'hud.ticket'); tip(dom.adminBtn, 'hud.admin');
     tip(dom.giveBtn, 'hud.give');
     updateSfxBtn();
@@ -3896,11 +3911,6 @@
     syncDockHeight();
   }
   function renderPops() {
-    if (dom.themePopList) {
-      dom.themePopList.innerHTML = THEME_IDS.map(function (id) {
-        return '<button type="button" class="pop-item' + (themeId === id ? ' active' : '') + '" data-pop-theme="' + id + '" role="menuitemradio" aria-checked="' + (themeId === id) + '"><span class="flag" aria-hidden="true">' + THEME_ICON[id] + '</span><span>' + esc(t('theme.' + id)) + '</span></button>';
-      }).join('');
-    }
     if (dom.langPopList) {
       dom.langPopList.innerHTML = LANG_IDS.map(function (id) {
         return '<button type="button" class="pop-item' + (lang === id ? ' active' : '') + '" data-pop-lang="' + id + '" role="menuitemradio" aria-checked="' + (lang === id) + '"><span class="flag" aria-hidden="true">' + LANG_FLAG[id] + '</span><span>' + esc(t('lang.' + id)) + '</span></button>';
@@ -3911,12 +3921,12 @@
     hidePops();
     if (!pop) return;
     pop.classList.remove('hidden');
-    var btn = pop === dom.themePop ? (currentScreen === 'lobby' ? dom.lobbyThemeBtn : dom.themeBtn) : (currentScreen === 'lobby' ? dom.lobbyLangBtn : dom.langBtn);
+    var btn = pop === dom.langPop ? (currentScreen === 'lobby' ? dom.lobbyLangBtn : dom.langBtn) : null;
     if (btn) btn.setAttribute('aria-expanded', 'true');
   }
   function hidePops() {
-    [dom.themePop, dom.langPop].forEach(function (p) { if (p) p.classList.add('hidden'); });
-    [dom.lobbyThemeBtn, dom.lobbyLangBtn, dom.themeBtn, dom.langBtn].forEach(function (b) { if (b) b.setAttribute('aria-expanded', 'false'); });
+    [dom.langPop].forEach(function (p) { if (p) p.classList.add('hidden'); });
+    [dom.lobbyLangBtn, dom.langBtn].forEach(function (b) { if (b) b.setAttribute('aria-expanded', 'false'); });
   }
   function togglePop(pop) {
     if (!pop) return;
@@ -5287,7 +5297,8 @@
       }
       giftClaimed = data.giftClaimed === true;
       lsSet(LS.claimed, giftClaimed);
-      if (THEME_IDS.indexOf(data.theme) >= 0) setTheme(data.theme);
+      /* v2.3 — 백업에 담긴 theme 값은 무시하고 항상 기본 테마 고정 */
+      setTheme();
       if (LANG_IDS.indexOf(data.lang) >= 0) setLang(data.lang);
       persistMeta();
       updateAllMetaUI();
@@ -5640,15 +5651,14 @@
     dom.lobbyCanvas = $('lobbyCanvas');
     dom.lobbyInner = $('lobbyInner');
     dom.mapCanvas = $('mapCanvas');
-    dom.lobbyThemeBtn = $('lobbyThemeBtn');
+    dom.lobbyBgmBtn = $('lobbyBgmBtn');
+    dom.lobbyBgmIcon = $('lobbyBgmIcon');
     dom.lobbyLangBtn = $('lobbyLangBtn');
     dom.lobbyTitle = $('lobbyTitle');
     dom.lobbySubtitle = $('lobbySubtitle');
-    dom.lobbyThemes = $('lobbyThemes');
     dom.enterBtn = $('enterBtn');
     dom.hudTitle = $('hudTitle');
     dom.hudNow = $('hudNow');
-    dom.themeBtn = $('themeBtn');
     dom.langBtn = $('langBtn');
     dom.onlineBtn = $('onlineBtn');
     dom.onlineBadge = $('onlineBadge');
@@ -5716,8 +5726,6 @@
     dom.reorderBtn = $('reorderBtn');
     dom.chatForm = $('chatForm');
     dom.chatInput = $('chatInput');
-    dom.themePop = $('themePop');
-    dom.themePopList = $('themePopList');
     dom.langPop = $('langPop');
     dom.langPopList = $('langPopList');
     dom.toast = $('toast');
@@ -5727,33 +5735,20 @@
   }
 
   function bindGlobalEvents() {
-    /* 로비 테마 버튼 */
-    dom.lobbyThemes.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-theme-choice]');
-      if (b) setTheme(b.getAttribute('data-theme-choice'));
-    });
     dom.enterBtn.addEventListener('click', function () {
       if (!profile.nickname) { openAvatarModal('enter'); return; }
       enterMap();
       showToast(t('toast.welcome'), 3000);
     });
-    /* 상단 🎨 🌐 */
-    dom.lobbyThemeBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePop(dom.themePop); });
+    /* 상단 🌐 (v2.3 — 🎨 테마 버튼·테마 팝업 제거) */
     dom.lobbyLangBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePop(dom.langPop); });
-    dom.themeBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePop(dom.themePop); });
     dom.langBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePop(dom.langPop); });
-    dom.themePop.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-pop-theme]');
-      if (b) setTheme(b.getAttribute('data-pop-theme'));
-    });
     dom.langPop.addEventListener('click', function (e) {
       var b = e.target.closest('[data-pop-lang]');
       if (b) setLang(b.getAttribute('data-pop-lang'));
     });
     document.addEventListener('pointerdown', function (e) {
-      if (!dom.themePop.contains(e.target) && !dom.langPop.contains(e.target) &&
-          !dom.themeBtn.contains(e.target) && !dom.langBtn.contains(e.target) &&
-          !dom.lobbyThemeBtn.contains(e.target) && !dom.lobbyLangBtn.contains(e.target)) hidePops();
+      if (!dom.langPop.contains(e.target) && !dom.langBtn.contains(e.target) && !dom.lobbyLangBtn.contains(e.target)) hidePops();
     });
 
     /* HUD 버튼 */
@@ -5762,12 +5757,9 @@
     dom.adminBtn.addEventListener('click', openAdminModal);
     if (dom.sfxBtn) dom.sfxBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleSfx(); });
     bindSfxUnlock();                     /* v2.1 — 첫 사용자 제스처에서 AudioContext 생성·resume */
-    if (dom.bgmBtn) dom.bgmBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      /* 첫 제스처가 바로 🎵 버튼이면(아직 시작 전 · ON 상태) 끄지 않고 재생을 시작 */
-      if (bgmBuiltin.on && !bgmBuiltin.gestureSeen && !ytAudioHoldsBuiltin()) { bgmBuiltin.gestureSeen = true; builtinBgmAttempt('btn-first'); return; }
-      toggleBuiltinBgm();
-    });
+    /* v2.2 — 🎵 내장 BGM 토글 · v2.3 — 로비 🎵 버튼도 같은 핸들러(상태 공유) */
+    if (dom.bgmBtn) dom.bgmBtn.addEventListener('click', onBgmButtonClick);
+    if (dom.lobbyBgmBtn) dom.lobbyBgmBtn.addEventListener('click', onBgmButtonClick);
     bindBuiltinBgmUnlock();              /* v2.2 — 첫 사용자 제스처에서 내장 BGM 시작 시도 */
     dom.ctxBtn.addEventListener('click', function () { performCtxAction(dom.ctxBtn.dataset.act); });
     dom.sipBtn.addEventListener('click', sipDrink);
@@ -5845,7 +5837,7 @@
       if (e.key === 'Escape') {
         if (modalState.open) { closeModal(); return; }
         if (stageViewOpen) { closeStageView(); return; }
-        if (!dom.themePop.classList.contains('hidden') || !dom.langPop.classList.contains('hidden')) { hidePops(); return; }
+        if (!dom.langPop.classList.contains('hidden')) { hidePops(); return; }
       }
       if (e.key === 's' && (e.ctrlKey || e.metaKey)) {
         var tag = (e.target && e.target.tagName) || '';
@@ -5935,19 +5927,21 @@
   function boot() {
     cacheDom();
     loadState();
-    pal = PALETTES[themeId] || PALETTES.royal;
-    document.documentElement.setAttribute('data-theme', themeId);
+    /* v2.3 — 테마는 항상 기본(로열 골드) 단일 고정 */
+    pal = PALETTES[DEFAULT_THEME];
+    document.documentElement.setAttribute('data-theme', DEFAULT_THEME);
     loadSprites();
     buildGround();
     buildReactionButtons();
     applyI18n();
-    syncThemeButtons();
     resizeMapCanvas();
     bindGlobalEvents();
     initOnline();
     updateDrinkDock();
     syncDockHeight();
     applyJoystickVisibility();
+    /* v2.3 — 로비(첫 화면) 진입 즉시 내장 BGM 재생 시도 (차단 시 조용히 대기 → 첫 터치에 재생) */
+    builtinBgmBoot();
     requestAnimationFrame(frame);
     /* 폰트 로드 후 캔버스 텍스트 갱신용 재드로우 */
     try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { /* 연속 루프가 자동 반영 */ }); } catch (e) {}
@@ -6049,7 +6043,7 @@
       else if (kind === 'online') openOnlineModal();
     },
     closeModal: closeModal,
-    setTheme: setTheme, setLang: setLang,
+    setTheme: setTheme, setLang: setLang, DEFAULT_THEME: DEFAULT_THEME,
     teleport: function (x, y, dir) {
       if (player.seat) standUp(true);
       walkTarget = null; pendingHotspot = null;
