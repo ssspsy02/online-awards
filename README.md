@@ -189,9 +189,25 @@ exports/online-awards/
 
 검증 스크립트: `/workspace/tmp/awards/test_core.py`, `test_online.py`, `test_robust.py`
 
+### v1.1 검증 (2026-12-29 · 라이브 + 로컬)
+
+- **라이브** `https://ssspsy02.github.io/online-awards/` — Playwright(Chromium headless) 390×844 · 1280×800: **39 PASS / 0 FAIL**
+  - HTTP 200 · `window.Awards.version = '1.1'` · index 태그·실제 로딩 리소스 모두 `?v=1.1`(5개)
+  - 콘솔 error/warning · pageerror · 4xx/5xx · requestfailed **0건**
+  - 가로 넘침 0(문서·본문·모달 내부), 로비 `#lobbyInner` 스크롤 넘침 없음
+  - 로비: 390×844 안내 문구 아래(407px) ↔ 트로피 꼭대기(490px) 간격 **83px, 겹침 없음** · 1280×800 간격 24px, 겹침 없음 · `.lobby-hint` `word-break: keep-all`, 한 줄 유지
+  - VIP 초대권 모달: 390 폭 2줄 균형(`내 이름과 좌석이 찍힌 오늘 밤의` / `초대권 — PNG로 저장해 추억해 보세요`) — `요` 고아 줄바꿈 없음 · 1280 폭 1줄 · `word-break: keep-all` + `text-wrap: balance`
+  - 서비스 워커: 등록·활성(activated)·컨트롤러 O · 캐시 `online-awards-awards-v2` 47개 항목, `?v=1.1` 자산 포함, `?v=1.0` 없음
+- **로컬 회귀** (같은 v1.1 소스, 로컬 서버): 코어 **314 PASS / 0 FAIL**(390·768·1280) · 견고성 **23 PASS / 0 FAIL**(SW `awards-v2` / `?v=1.1` · 오프라인 새로고침 포함)
+- 스크린샷: `downloads/online-awards-v1-1-shots/01_lobby_390.png`, `02_ticket_390.png`
+- 검증 스크립트: `/workspace/tmp/awards-v11/live_verify.py`, `test_core_v11.py`, `test_robust_v11.py`
+
 ---
 
-## 9. v1.0 범위 메모
+## 9. 범위 메모
+
+- **v1.1 (2026-12-29)**: 새 공개 저장소 `ssspsy02/online-awards` 생성 → `main` 푸시 → GitHub Pages(`Deploy from a branch` → `main` / `(root)`) 활성화 → https://ssspsy02.github.io/online-awards/ 라이브(`built`). 무료(0원)만 사용했고 Firebase 콘솔 규칙 게시는 하지 않았습니다(사용자가 직접). 기존 `saengka-online` 등 다른 프로젝트 파일·저장소는 수정하지 않았습니다.
+- **v1.0**:
 
 - 이번 작업은 **로컬 완성본 + 검증**까지입니다. GitHub 새 저장소 생성·푸시·Firebase 프로젝트 생성·외부 게시·결제는 하지 않았습니다.
 - Firestore 규칙 게시는 위 3번의 통합 `firestore.rules` 를 콘솔에 붙여넣는 것만으로 완료됩니다(무료 Spark, 결제 없음).
