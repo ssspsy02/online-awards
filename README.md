@@ -270,6 +270,28 @@ Playwright(Chromium headless) 실측 — **모든 뷰포트에서 콘솔 error/w
 
 **v2.1 합계: 로컬 622 PASS / 0 FAIL + 라이브 82 PASS / 0 FAIL.**
 
+---
+
+## 9. 검증 결과 (v2.2 · 로컬 + 라이브)
+
+Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×1024 · 1280×800)에서 페이지 콘솔 error/warning/pageerror/4xx/5xx 0건**(외부 임베드 요청은 테스트에서 스텁 처리).
+
+| 스위트 | 내용 | 결과 |
+|---|---|---|
+| v2.2 신규 (`test_v22_features.py`) | **390·768·1280** — 내장 BGM(`assets/bgm.m4a` HTTP 200 · 3,558,037 B · `audio.loop===true` · volume 0.28 · `preload=none` · 제스처 전 재생/요청 0 · SW pre-cache 미포함): 첫 클릭 자동 시작 · 🎵 BGM 토글/`awards_v1_bgm` 저장/새로고침 유지 · 🔊 SFX 독립 · 끝 지점 루프(되감김·ended 0) · 🥁 두구두구 실제 드럼롤 MP3(5.948s · 0.65 · currentTime=0 리셋 · 2번째 발표 재시작 · SFX OFF 시 정지/미재생) · YouTube 연동(미니 바/무대 보기/🎬 영상 창 열림 → pause, 닫힘 → 복귀, 제목 화면 무대 보기는 유지) · 출처 표기(로비 크레딧 링크 · 관리 데이터 탭 · 4개 언어 i18n + 언어 전환) · HUD 9요소 겹침 0 · 기본 스크린=행사 정보 메인(390·1280: `screenMode` main/award · 캔버스 픽셀 비교로 메인=행사 정보만·상/후보/수상자 미표시·부문 편집해도 메인 불변·무대 보기 카드·🎛️ 첫 메인화면·다음 두구두구 0번부터·새로고침 유지) · 유튜브 미니 플레이어(390·768·1280: iframe 186×105 16:9 · overflow/radius 없음 · `elementFromPoint` 중앙·25%·75% = iframe · 힌트는 영상 아래 · ▲/↗/✕ 1줄 바 · HUD/조이스틱/도크 겹침 0 · 접기 56×32 가시 pip · ↗→🎬 영상 창 · ✕→복귀) · NotAllowedError 조용히 대기→다음 터치 재생 · 드럼롤 NotAllowedError/NotSupportedError → 합성 드럼롤 폴백(호출 1회) · 첫 제스처가 🎵 버튼 · SW awards-v5·drumroll pre-cache·오프라인 | **239 PASS / 0 FAIL** |
+| v2.1 코어 회귀 ×3뷰포트 (`test_core_v22.py`) | 390·768·1280 — v2.0·v2.1 전체 기능 회귀(로비·테마·언어·조이스틱·감정표현·던지기·채팅·관리 5탭·무대 스크린 5종·드링크·기프트·방명록·티켓·포토월·상 건네기·저장 방지·가로 넘침 0) · 구 기본 화면 무대 보기 카드 기대값 3건은 v2.2 행사 정보 메인으로 갱신 | **271 PASS / 0 FAIL** |
+| v2.1 기능 회귀 ×2뷰포트 (`test_v22_reg_features.py`) | 390·1280 — 🔊/🔇·합성 SFX 12종(AudioContext 스파이)·원격 쓰로틀·무음 폴백·상태 고정·두구두구·후보/순서·🎛️ 패널·무대 보기 배지·연단 뒤 가림·드링크 0%·YouTube 잘림/🎬/↗·무대 보기·미니 플레이어 — 드럼롤 합성→실제 MP3, 접기 pip 56×32 2건은 v2.2 동작으로 갱신 | **176 PASS / 0 FAIL** |
+| 견고성 (`test_robust_v22.py`) | localStorage 차단·indexedDB 없음·모든 모달/패널 390 뷰포트 내부·SW 캐시 `awards-v5`·오프라인 새로고침·오프라인 성공(오프라인에선 BGM 스트리밍 요청을 보내지 않고 대기) | **38 PASS / 0 FAIL** |
+| 온라인 2인 회귀 (`test_online_v22.py`) | PC 1280×800 호스트 ↔ 모바일 390×844 게스트(기기 시계 −120초 · Firebase 모킹) — v2.0·v2.1 온라인 기능 전체 회귀 | **90 PASS / 0 FAIL** |
+| 온라인 2~3인 기능 (`test_online_v22_features.py`) | 원격 수신 SFX·수상 팡파르 1회·결과 고정·늦은 접속자·게스트 권한·MC 지정/상 건네기/🔄 기본 스크린 전원 동기화·닉네임 가드·드링크 100→0% | **47 PASS / 0 FAIL** |
+| 온라인 메인 화면 동기화 (`test_online_v22_mainscreen.py`) | 호스트·모바일(시계 −120초)·늦은 3번째 접속자 — 행사 정보('야르')+부문('상'/'후보 ㅇ') `keys.meta` 동기화 · 두구두구/상 건네기 → 전원 `screenMode=award` · 🔄 기본 스크린 → 전원 `main`·result/announce null·cursor −1·Firestore `keys.meta.screenMode=main` · 모바일/PC/늦은 접속자 캔버스 = 행사 정보 메인(상/ㅇ 미표시 픽셀 비교) · 무대 보기 카드 행사 정보만 · 콘솔 0 | **18 PASS / 0 FAIL** |
+| **라이브 (GitHub Pages)** (`live_verify_v22.py`) | 390·768·1280 — HTTP 200·`version 2.2`·`?v=2.2` 5태그·라이브 `assets/bgm.m4a` 200(3,558,037 B)·`assets/drumroll.mp3` 200(144,220 B)·SW `awards-v5`만 존재·캐시 `?v=2.2` 에셋+drumroll·bgm.m4a 미캐시·로비 BGM 크레딧 링크·첫 제스처 BGM 자동 재생(219.939s)·🎵 토글/저장/새로고침 유지·SFX 독립·루프 되감김·두구두구 실제 드럼롤 MP3·🔄 기본 스크린→행사 정보 메인(캔버스 픽셀 OK)·미니 플레이어 186×105(≥160×90) iframe·`elementFromPoint` 중앙=iframe·접기 가시 pip·↗ 영상 창·✕ 복귀·YouTube 중 BGM pause→닫힘 복귀·HUD 겹침 0·콘솔 0 (테스트가 루프 확인을 위해 끝 지점으로 시크할 때 생기는 미디어 Range `ERR_ABORTED` 2건은 페이지 콘솔 에러 아님) | **114 PASS / 0 FAIL** |
+
+**v2.2 합계: 로컬 879 PASS / 0 FAIL + 라이브 114 PASS / 0 FAIL.**
+
+스크린샷(`downloads/online-awards-v2-2-shots/`): `v2.2_live_mini_player_real_390.png`(실제 YouTube 16:9 큰 iframe+1줄 컨트롤 바) · `v2.2_live_main_screen_390.png`(🔄 기본 스크린 = 행사 정보 메인) · `v2.2_main_screen_390.png`·`v2.2_main_screen_1280.png`(제목·부제·날짜·`야르`) · `v2.2_main_screen_stage_390.png` · `v2.2_mini_player_390.png`·`v2.2_mini_player_collapsed_390.png` · `v2.2_map_390.png`·`v2.2_map_1280.png`.
+
+---
 
 ### 버그 재현 증거 (v1.1 · `repro_v11.py`)
 
