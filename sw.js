@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.4 / cache awards-v7
+   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.5 / cache awards-v8
    · HTML·JS·CSS·JSON 요청은 network-first (오프라인/실패 시에만 캐시 폴백)
      → index.html 은 새 버전인데 app.js/styles.css/i18n.js/online.js 는 옛 캐시가
        섞여 실행되는 '버전 엇갈림' 차단. 등록 시 updateViaCache:'none'.
@@ -12,21 +12,21 @@
    · v2.3 — 기본 테마 단일 고정 · 로비부터 BGM 자동 시도/🎵 버튼 (오디오 처리 변경 없음)
    · v2.4 — 🏆 상 수령(상 건네기) 효과음 assets/award.mp3 · 113KB pre-cache 포함(캐시 우선) ·
      부사회자 스크린 깜빡임(screenSeq) · PC 다른 창 사용 중 초대 캐릭터 유지(away presence) — 보안 규칙 무변경
-   · index.html 이 ./styles.css?v=2.4 · ./i18n.js?v=2.4 · ./firebase-config.js?v=2.4 ·
-     ./online.js?v=2.4 · ./app.js?v=2.4 로 요청 → CORE_ASSETS 도 같은 ?v=2.4 URL 로
+   · index.html 이 ./styles.css?v=2.5 · ./i18n.js?v=2.5 · ./firebase-config.js?v=2.5 ·
+     ./online.js?v=2.5 · ./app.js?v=2.5 로 요청 → CORE_ASSETS 도 같은 ?v=2.5 URL 로
      precache, 오프라인 매치는 ignoreSearch 로 안전 폴백
    ════════════════════════════════════════════════════════════════════════ */
-var CACHE_VERSION = 'awards-v7';
+var CACHE_VERSION = 'awards-v8';
 var CACHE_NAME = 'online-awards-' + CACHE_VERSION;
 
 var CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.4',
-  './i18n.js?v=2.4',
-  './firebase-config.js?v=2.4',
-  './online.js?v=2.4',
-  './app.js?v=2.4',
+  './styles.css?v=2.5',
+  './i18n.js?v=2.5',
+  './firebase-config.js?v=2.5',
+  './online.js?v=2.5',
+  './app.js?v=2.5',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

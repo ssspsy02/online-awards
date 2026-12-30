@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v2.4 — app.js
+   🏆 온라인 시상식 무대 v2.5 — app.js
    · 로비(아치·레드카펫·전구) → 시상식 무대 & 관객석 탑다운 도트 맵
    · 무대(커튼·대형 스크린·스포트라이트·연단·트로피) · 레드카펫 · 관객석 16석
    · 웰컴 드링크 바 · 웰컴 기프트 데스크 · 포토월 · 축하 방명록 · VIP 초대권
@@ -29,7 +29,7 @@
 
   /* ────────────────────────────── 기본 상수 ────────────────────────────── */
   var W = 960, H = 1280;
-  var VERSION = '2.4';
+  var VERSION = '2.5';
   var LS = {
     meta: 'awards_v1_meta',
     profile: 'awards_v1_profile',
@@ -65,6 +65,7 @@
   ];
   var THROW_COOLDOWN_MS = 600;
   var CHAT_MAX = 50;
+  var CHAT_REPAIR_MS = 15000;        /* v2.5 — 동시 채팅 유실 복구: 원격에 없는 '방금 보낸' 내 메시지를 다시 올리는 기간 */
   var SLIDE_MAX = 15;
   var SCREEN_KINDS = ['title', 'youtube', 'gsheet', 'slides', 'discord'];
   var GOLD_CONFETTI = ['#ffd84d', '#ffe9a8', '#f2c95e', '#fff7d6', '#e0b53a', '#ffffff'];
@@ -235,6 +236,7 @@
   var chatUnread = 0;
   var mediaHintHidden = false;
   var onlineModalSig = '';
+  var seqRoomCode = '';               /* v2.5 — meta.screenSeq 를 신뢰하는 방 코드 (다른 방의 옛 screenSeq 가 새 방 화면을 막지 않게) */
   /* v2.1 상태 */
   var nickCache = {};                 /* uid → 마지막으로 확인한 유효 닉네임 (빈값·게스트 기본값이 덮지 못하게) */
   var svReactions = [];               /* 무대 보기 플로팅 리액션 배지 */
@@ -1633,10 +1635,15 @@
       });
       if (fresh && !chatPanelOpen) chatUnread += fresh;
       if (changed || fresh) renderChatPanel();
-      /* 아직 원격에 반영 안 된 '방금 보낸 메시지'만 다시 올린다 (원격에서 잘려나간 오래된 메시지는 되살리지 않음) */
-      var newestRemoteAt = 0;
-      chatLog.forEach(function (c) { if (remoteIds[c.id] && (c._at || 0) > newestRemoteAt) newestRemoteAt = c._at || 0; });
-      var pending = missing.filter(function (c) { return (c._at || 0) >= newestRemoteAt; });
+      /* 아직 원격에 반영 안 된 '방금 보낸 메시지'를 다시 올린다.
+         v2.5 — 여러 명이 동시에(또는 1초 안에 이어서) 보내면 keys.chat 배열 전체 덮어쓰기(마지막 쓰기 승리)로
+         다른 사람의 방금 메시지가 원격에서 사라질 수 있다. 예전엔 '가장 최신 원격 메시지보다 오래된' 내 메시지를
+         되돌리지 않아 그대로 유실됐으므로, 최근(CHAT_REPAIR_MS) 보낸 내 메시지는 다시 올려 합집합으로 수렴시킨다.
+         (50개 창 밖으로 밀려난 오래된 메시지는 chatLog 에서 빠졌으므로 되살아나지 않는다) */
+      var nowRep = Date.now();
+      var aliveIds = {};
+      chatLog.forEach(function (c) { aliveIds[c.id] = true; });
+      var pending = missing.filter(function (c) { return aliveIds[c.id] && (nowRep - (c._at || 0)) <= CHAT_REPAIR_MS; });
       if (pending.length && window.AwardsOnline && window.AwardsOnline.pushChat) window.AwardsOnline.pushChat(chatLog);
     } catch (e) {}
   }
@@ -5621,11 +5628,17 @@
         old.nick = rememberNick(p.uid, p.nick) || old.nick || '손님';
         old.avatar = SPRITE_MAP[p.avatar] ? p.avatar : 'nekonin001';
         old.payloadDir = p.dir; old.seat = p.seat || ''; old.drink = normPeerDrink(p.drink);
-        /* 말풍선은 로컬 수신 시각 기준으로 6초 표시 (기기 시계 오차 무관) */
-        if (old.bubble !== (p.bubble || '') || old.bubbleAt !== (p.bubbleAt || 0)) {
+        /* 말풍선은 로컬 수신 시각 기준으로 6초 표시 (기기 시계 오차 무관)
+           v2.5 — 방금 감정표현 fx 로 띄운 말풍선을, 상대의 presence 갱신(최대 2초 스로틀)이 아직
+           닿기 전에 도착한 빈/옛 presence 스냅샷이 지우지 않게 2.5초 보호한다. */
+        var incomingBubble = p.bubble || '';
+        var bubbleAge = Date.now() - (old.bubbleRecvAt || 0);
+        var keepFxBubble = (incomingBubble === '' && old.bubble && bubbleAge < 2500);
+        if (!keepFxBubble && (old.bubble !== incomingBubble || old.bubbleAt !== (p.bubbleAt || 0))) {
           old.bubbleRecvAt = Date.now();
+          old.bubble = incomingBubble; old.bubbleAt = p.bubbleAt || 0;
         }
-        old.bubble = p.bubble || ''; old.bubbleAt = p.bubbleAt || 0; old.ts = p.ts; old.away = !!p.away;
+        old.ts = p.ts; old.away = !!p.away;
         if (old.seat) { var st = seatById(old.seat); if (st) { old.x = st.sx; old.y = st.sy; } }
         next.push(old);
       } else {
@@ -5735,6 +5748,25 @@
   }
   function onOnlineStatus(st) {
     onlineStatus = st;
+    /* v2.5 — 다른 방(또는 재입장)으로 들어온 게스트는 이전 방의 screenSeq·화면 상태를 버린다.
+       (v2.4 의 낡은 스냅샷 가드가 옛 방의 높은 screenSeq 때문에 새 방의 현재 화면을 막던 버그 수정)
+       주최자는 로컬 메타가 원본이므로 건드리지 않는다. */
+    if (st.joined && st.code) {
+      /* owner(방장 uid)는 첫 스냅샷이 와야 알 수 있으므로, uid·owner 를 둘 다 알 때만 판단한다 */
+      if (st.uid && st.owner && seqRoomCode !== st.code) {
+        seqRoomCode = st.code;
+        if (st.uid !== st.owner) {
+          meta.screenSeq = 0;
+          meta.screenMode = 'main';
+          meta.result = null;
+          meta.announce = null;
+          meta.cursor = -1;
+          screenFlash = null;
+        }
+      }
+    } else if (!st.joined && !st.connecting) {
+      seqRoomCode = '';
+    }
     /* 👥 배지 & ⚙️ 게스트 숨김 */
     if (dom.onlineBadge) {
       if (st.joined) {
