@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v2.5 — app.js
+   🏆 온라인 시상식 무대 v2.6 — app.js
    · 로비(아치·레드카펫·전구) → 시상식 무대 & 관객석 탑다운 도트 맵
    · 무대(커튼·대형 스크린·스포트라이트·연단·트로피) · 레드카펫 · 관객석 16석
    · 웰컴 드링크 바 · 웰컴 기프트 데스크 · 포토월 · 축하 방명록 · VIP 초대권
@@ -21,6 +21,10 @@
      · 드럼롤 재생 중 수상 시 드럼롤 정지 후 재생 · 🔊/🔇 SFX 토글 연동 · 연속 수상 시 currentTime=0 재시작
      · 부사회자(지정 MC) 스크린 클릭 시 이전↔다음 깜빡임 수정: 화면 전환 순서 번호(meta.screenSeq)로
        낡은 스냅샷이 낙관적 전환을 되돌리지 않게 함
+   · v2.6: 💬 채팅 50개 핑퐁(무한 재정렬) 근본 수정
+     · applyRemoteChat 이 원격 배열(keys.chat)의 순서를 단일 기준으로 사용(로컬 _at 정렬 제거)
+     · evictedChatIds(최대 300개 FIFO) — 50개 창 밖으로 밀려난 메시지는 절대 되살아나지 않음
+     · 원격에 없는 '내 메시지'만 최근 15초·메시지당 최대 2회 재전송(남의 메시지·밀려난 메시지 재전송 0)
    · 실시간 온라인(online.js · awards/{roomCode}) 훅 연결
    · 모든 배경·무대·커튼·의자·소품·UI는 Canvas/CSS 코드로 직접 그림 (AI 이미지 0)
    ════════════════════════════════════════════════════════════════════════ */
@@ -29,7 +33,7 @@
 
   /* ────────────────────────────── 기본 상수 ────────────────────────────── */
   var W = 960, H = 1280;
-  var VERSION = '2.5';
+  var VERSION = '2.6';
   var LS = {
     meta: 'awards_v1_meta',
     profile: 'awards_v1_profile',
@@ -66,6 +70,9 @@
   var THROW_COOLDOWN_MS = 600;
   var CHAT_MAX = 50;
   var CHAT_REPAIR_MS = 15000;        /* v2.5 — 동시 채팅 유실 복구: 원격에 없는 '방금 보낸' 내 메시지를 다시 올리는 기간 */
+  var CHAT_EVICT_MAX = 300;          /* v2.6 — 50개 창 밖으로 밀려난 메시지 ID 기억 상한(FIFO) */
+  var CHAT_REPAIR_MAX_TRIES = 2;     /* v2.6 — 50개 창이 찬 상태: 원격에 없는 내 메시지 재전송은 메시지당 최대 2회(핑퐁 0회 보장) */
+  var CHAT_REPAIR_OPEN_TRIES = 12;   /* v2.6 — 50개 창이 아직 안 찬 상태: 8명 동시 전송 합집합 수렴를 위한 회차 여유(15초 창 안에서만) */
   var SLIDE_MAX = 15;
   var SCREEN_KINDS = ['title', 'youtube', 'gsheet', 'slides', 'discord'];
   var GOLD_CONFETTI = ['#ffd84d', '#ffe9a8', '#f2c95e', '#fff7d6', '#e0b53a', '#ffffff'];
@@ -219,6 +226,15 @@
   var chatLog = [];
   var chatSeenIds = {};
   var chatInitDone = false;
+  var chatEvictedIds = {};            /* v2.6 — 50개 밖으로 밀려난 메시지 id → true (되살아나지 않게 차단) */
+  var chatEvictedQueue = [];          /* v2.6 — evicted FIFO 순서(최대 CHAT_EVICT_MAX개) */
+  var chatRepairTries = {};           /* v2.6 — 메시지 id별 재전송 시도 횟수(최대 CHAT_REPAIR_MAX_TRIES) */
+  var chatRepairCaps = {};            /* v2.6 — 메시지 id별 재전송 상한(창이 찬 상태에서 시도한 메시지는 2회로 고정) */
+  var chatRepairTimer = null;         /* v2.6 — 내 메시지 재전송 예약 타이머(한 번에 하나) */
+  var chatLastPushAt = 0;             /* v2.6 — 마지막 pushChat 호출 시각(online.js 350ms 디바운스와 겹치면 재전송 횟수로 세지 않음) */
+  var chatLastRemoteIds = {};         /* v2.6 — 마지막으로 받은 원격 채팅 id 집합(재전송 시점 판단용) */
+  var chatLastRemoteCount = 0;        /* v2.6 — 마지막으로 받은 원격 채팅 개수(50개 창 포화 판정) */
+  var chatStateRoom = '';             /* v2.6 — 방 퇴장/이동 시 복구 상태를 초기화하기 위한 방 코드 */
   var appliedFxIds = {};
   var screenFlash = null;
   var trophies = {};
@@ -1578,6 +1594,81 @@
       avatar: profile.avatar || 'nekonin001'
     };
   }
+  /* v2.6 — 50개 창 밖으로 밀려난 메시지 id 를 FIFO(최대 CHAT_EVICT_MAX개)로 기억해 절대 되살아나지 않게 한다 */
+  function markChatEvicted(id) {
+    if (!id || chatEvictedIds[id]) return;
+    chatEvictedIds[id] = true;
+    chatEvictedQueue.push(id);
+    delete chatRepairTries[id];
+    delete chatRepairCaps[id];
+    while (chatEvictedQueue.length > CHAT_EVICT_MAX) {
+      var oldId = chatEvictedQueue.shift();
+      if (oldId) delete chatEvictedIds[oldId];
+    }
+  }
+  /* 50개 창이 꽉 찬 상태(로컬 50개 또는 원격 50개)면 재전송을 메시지당 2회로 제한하고,
+     아직 여유가 있으면 합집합 수렴을 위해 회차 여유(최대 12회)를 준다. */
+  function chatWindowFull() { return chatLog.length >= CHAT_MAX || chatLastRemoteCount >= CHAT_MAX; }
+  /* 메시지별 재전송 상한 — 한 번이라도 '창이 찬 상태'에서 재전송한 메시지는 2회로 고정한다.
+     (창 길이가 잠깐 줄었다고 상한이 다시 늘어나 재전송 핑퐁이 되살아나지 않게) */
+  function chatRepairTryLimitFor(id, full) {
+    var cur = full ? CHAT_REPAIR_MAX_TRIES : CHAT_REPAIR_OPEN_TRIES;
+    if (id) {
+      var prev = chatRepairCaps[id];
+      if (prev == null || cur < prev) { chatRepairCaps[id] = cur; return cur; }
+      return prev;
+    }
+    return cur;
+  }
+  function chatRepairTryLimit(id) { return chatRepairTryLimitFor(id, chatWindowFull()); }
+  function resetChatRepairState() {
+    chatEvictedIds = {};
+    chatEvictedQueue = [];
+    chatRepairTries = {};
+    chatRepairCaps = {};
+    chatLastRemoteIds = {};
+    chatLastRemoteCount = 0;
+    chatLastPushAt = 0;
+    if (chatRepairTimer) { clearTimeout(chatRepairTimer); chatRepairTimer = null; }
+  }
+  /* v2.6 — 내 메시지 재전송은 클라이언트마다 최소 500ms 간격으로만 보낸다.
+     online.js pushChat 이 350ms 디바운스 뒤 실제 쓰기를 하므로, 그 쓰기가 나간 뒤에만 다음 시도를 세도록
+     간격을 둔다(연속 호출로 디바운스만 되풀이하며 재전송 횟수만 낭비하지 않게).
+     재전송 횟수는 실제로 pushChat 을 부를 때만(창 포화 시 메시지당 최대 CHAT_REPAIR_MAX_TRIES) 센다. */
+  function scheduleChatRepair(minWait) {
+    if (chatRepairTimer) return;
+    var wait = 500 - (Date.now() - chatLastPushAt);
+    if (minWait && minWait > wait) wait = minWait;
+    if (wait < 20) wait = 20;
+    chatRepairTimer = setTimeout(function () {
+      chatRepairTimer = null;
+      try { flushChatRepair(); } catch (e) {}
+    }, wait);
+  }
+  function flushChatRepair() {
+    var myId = myUid();
+    if (!myId) return;
+    var now = Date.now();
+    var pending = [];
+    chatLog.forEach(function (c) {
+      if (!c || !c.id || chatLastRemoteIds[c.id] || chatEvictedIds[c.id]) return;
+      if (c.uid !== myId) return;
+      if ((now - (c._at || 0)) > CHAT_REPAIR_MS) return;
+      if ((chatRepairTries[c.id] || 0) >= chatRepairTryLimit(c.id)) return;
+      pending.push(c);
+    });
+    if (!pending.length) return;
+    var tNow = Date.now();
+    if (tNow - chatLastPushAt < 450) { scheduleChatRepair(); return; }   /* online.js 350ms 디바운스가 끝나 실제 쓰기가 나간 뒤에만 */
+    chatLastPushAt = tNow;
+    pending.forEach(function (c) {
+      chatRepairTries[c.id] = (chatRepairTries[c.id] || 0) + 1;
+      /* 이번 쓰기에 실려 나간다 — 성공하면 원격에 있고(에코가 와도 online.js 가 걸러 조용함),
+         다른 사람의 쓰기에 덮였으면 다음 스냅샷이 '없음'으로 다시 알려줘 재시도된다. */
+      chatLastRemoteIds[c.id] = true;
+    });
+    if (window.AwardsOnline && window.AwardsOnline.pushChat) window.AwardsOnline.pushChat(chatLog);
+  }
   function pushChatEntry(entry) {
     if (!entry || !entry.id) return false;
     if (chatSeenIds[entry.id]) return false;
@@ -1585,9 +1676,12 @@
     chatSeenIds[entry.id] = true;
     if (entry._at == null) entry._at = Date.now();
     chatLog.push(entry);
-    if (chatLog.length > CHAT_MAX) chatLog = chatLog.slice(-CHAT_MAX);
+    if (chatLog.length > CHAT_MAX) {
+      chatLog.slice(0, chatLog.length - CHAT_MAX).forEach(function (c) { if (c && c.id) markChatEvicted(c.id); });
+      chatLog = chatLog.slice(-CHAT_MAX);
+    }
     renderChatPanel();
-    if (window.AwardsOnline && window.AwardsOnline.pushChat) window.AwardsOnline.pushChat(chatLog);
+    if (window.AwardsOnline && window.AwardsOnline.pushChat) { chatLastPushAt = Date.now(); window.AwardsOnline.pushChat(chatLog); }
     return true;
   }
   function sendChat(text) {
@@ -1605,22 +1699,54 @@
       list = list || [];
       var remoteIds = {};
       var merged = [];
+      var nowRecv = Date.now();
+      var myId = myUid();
+      /* v2.6 — ① 원격 배열(list)의 순서가 유일한 기준이다.
+         클라이언트마다 다른 로컬 수신 시각(_at)으로 정렬하면 원격 항목끼리 순서가 뒤집혀
+         50개 슬라이스가 어긋나고 핑퐁(무한 재정렬)이 났다. 기존 로컬 항목은 객체만 재사용(표시 시각 유지)하고
+         내용은 원격 값을 따른다. */
       list.forEach(function (m) {
         if (!m || !m.id) return;
         remoteIds[m.id] = true;
         if (m.uid) { var ck = rememberNick(m.uid, m.nick); if (ck && !isValidNick(m.nick)) m = { id: m.id, kind: m.kind, uid: m.uid, nick: ck, avatar: m.avatar, text: m.text, ts: m.ts }; }
         var local = null;
         for (var i = 0; i < chatLog.length; i++) if (chatLog[i].id === m.id) { local = chatLog[i]; break; }
-        merged.push(local || { id: m.id, kind: m.kind, uid: m.uid, nick: m.nick, avatar: m.avatar, text: m.text, ts: m.ts, _at: Date.now() });
+        if (local) {
+          local.kind = m.kind; local.uid = m.uid; local.nick = m.nick; local.avatar = m.avatar; local.text = m.text; local.ts = m.ts;
+          merged.push(local);
+        } else {
+          merged.push({ id: m.id, kind: m.kind, uid: m.uid, nick: m.nick, avatar: m.avatar, text: m.text, ts: m.ts, _at: nowRecv });
+        }
       });
-      var missing = [];
-      chatLog.forEach(function (c) { if (!remoteIds[c.id]) missing.push(c); });
-      missing.forEach(function (c) { merged.push(c); });
-      /* 모든 시각이 '내 기기 로컬 시계'(_at)라 기기 시계 오차와 무관하게 시간순 정렬이 맞다 (안정 정렬) */
-      merged.sort(function (a, b) { return (a._at || 0) - (b._at || 0); });
-      if (merged.length > CHAT_MAX) merged = merged.slice(-CHAT_MAX);
+      /* v2.6 — ② 원격에 없는 로컬 항목 중 '내가 방금 보낸 메시지'만 복구 후보로 끝에 덧붙인다.
+         · 남의 메시지(c.uid !== myUid), 50개 밖으로 밀려난 메시지(evicted), 오래된 메시지,
+           재전송 한도(CHAT_REPAIR_MAX_TRIES)를 넘긴 메시지는 절대 다시 넣지도, 재전송하지도 않는다. */
+      var pending = [];
+      var fullNow = (chatLog.length >= CHAT_MAX || list.length >= CHAT_MAX);
+      chatLog.forEach(function (c) {
+        if (!c || !c.id || remoteIds[c.id] || chatEvictedIds[c.id]) return;
+        if (!myId || c.uid !== myId) return;
+        if ((nowRecv - (c._at || 0)) > CHAT_REPAIR_MS) return;
+        if ((chatRepairTries[c.id] || 0) >= chatRepairTryLimitFor(c.id, fullNow)) return;
+        merged.push(c);
+        pending.push(c);
+      });
+      /* v2.6 — ③ 50개 창: 앞에서 밀려난 항목은 evicted 로 기록해 절대 되살아나지 않게 한다 */
+      if (merged.length > CHAT_MAX) {
+        merged.slice(0, merged.length - CHAT_MAX).forEach(function (c) { if (c && c.id) markChatEvicted(c.id); });
+        merged = merged.slice(-CHAT_MAX);
+      }
+      if (pending.length) {
+        var aliveIds = {};
+        merged.forEach(function (c) { aliveIds[c.id] = true; });
+        pending = pending.filter(function (c) { return aliveIds[c.id]; });
+      }
       var changed = merged.length !== chatLog.length;
-      if (!changed) { for (var k = 0; k < merged.length; k++) if (merged[k].id !== chatLog[k].id) { changed = true; break; } }
+      if (!changed) {
+        for (var k = 0; k < merged.length; k++) {
+          if (merged[k].id !== chatLog[k].id || merged[k].kind !== chatLog[k].kind || merged[k].nick !== chatLog[k].nick || merged[k].avatar !== chatLog[k].avatar || merged[k].text !== chatLog[k].text) { changed = true; break; }
+        }
+      }
       chatLog = merged;
       var first = !chatInitDone;
       chatInitDone = true;
@@ -1634,17 +1760,20 @@
         else if (c.kind === 'award') showToast(t('toast.awardGivenRemote', { text: c.text }), 3600);
       });
       if (fresh && !chatPanelOpen) chatUnread += fresh;
+      /* 바뀐 것도 새 것도 없으면 renderChatPanel 자체를 부르지 않는다 (같은 50개 반복 스냅샷에 DOM 무변) */
       if (changed || fresh) renderChatPanel();
-      /* 아직 원격에 반영 안 된 '방금 보낸 메시지'를 다시 올린다.
-         v2.5 — 여러 명이 동시에(또는 1초 안에 이어서) 보내면 keys.chat 배열 전체 덮어쓰기(마지막 쓰기 승리)로
-         다른 사람의 방금 메시지가 원격에서 사라질 수 있다. 예전엔 '가장 최신 원격 메시지보다 오래된' 내 메시지를
-         되돌리지 않아 그대로 유실됐으므로, 최근(CHAT_REPAIR_MS) 보낸 내 메시지는 다시 올려 합집합으로 수렴시킨다.
-         (50개 창 밖으로 밀려난 오래된 메시지는 chatLog 에서 빠졌으므로 되살아나지 않는다) */
-      var nowRep = Date.now();
-      var aliveIds = {};
-      chatLog.forEach(function (c) { aliveIds[c.id] = true; });
-      var pending = missing.filter(function (c) { return aliveIds[c.id] && (nowRep - (c._at || 0)) <= CHAT_REPAIR_MS; });
-      if (pending.length && window.AwardsOnline && window.AwardsOnline.pushChat) window.AwardsOnline.pushChat(chatLog);
+      /* v2.6 — ④ 원격에 아직 반영 안 된 '내 메시지'만 다시 올린다(메시지당 최대 2회 · 시차를 두고).
+         남의 메시지·50개 밖으로 밀려난 메시지는 재전송하지 않으므로 핑퐁 루프 0회 */
+      chatLastRemoteIds = remoteIds;
+      chatLastRemoteCount = list.length;
+      if (pending.length) scheduleChatRepair();
+      /* v2.6 — 디바운스(350ms)에 남아 있는 채팅 쓰기가 '바뀌기 전 목록'을 들고 나가면, 그 목록이 원격이 된 뒤
+         내 화면과 어긋난 채 굳는다(남의 새 메시지를 되돌리는 낡은 쓰기). 그래서 목록이 바뀌었을 때
+         · 재전송할 내 메시지가 없으면: 최신 목록(원격과 동일 — 시그니처가 같아 실제 쓰기는 안 나감)으로 교체하고,
+         · 내 메시지 재전송이 예약된 직후(450ms 안)면: 그 최신 합집합으로 교체한다(디바운스 재시작). */
+      if (changed && window.AwardsOnline && window.AwardsOnline.pushChat && (!pending.length || (Date.now() - chatLastPushAt) < 450)) {
+        window.AwardsOnline.pushChat(chatLog);
+      }
     } catch (e) {}
   }
   function renderChatPanel() {
@@ -5752,6 +5881,8 @@
        (v2.4 의 낡은 스냅샷 가드가 옛 방의 높은 screenSeq 때문에 새 방의 현재 화면을 막던 버그 수정)
        주최자는 로컬 메타가 원본이므로 건드리지 않는다. */
     if (st.joined && st.code) {
+      /* v2.6 — 다른 방으로 이동하면 채팅 복구 상태(evicted·repairTries)를 비운다 */
+      if (chatStateRoom !== st.code) { chatStateRoom = st.code; resetChatRepairState(); }
       /* owner(방장 uid)는 첫 스냅샷이 와야 알 수 있으므로, uid·owner 를 둘 다 알 때만 판단한다 */
       if (st.uid && st.owner && seqRoomCode !== st.code) {
         seqRoomCode = st.code;
@@ -5766,6 +5897,9 @@
       }
     } else if (!st.joined && !st.connecting) {
       seqRoomCode = '';
+      /* v2.6 — 방 퇴장(leaveRoom) 시 채팅 복구 상태 초기화 */
+      chatStateRoom = '';
+      resetChatRepairState();
     }
     /* 👥 배지 & ⚙️ 게스트 숨김 */
     if (dom.onlineBadge) {
@@ -6170,6 +6304,11 @@
           slideLen: ((meta.screen && meta.screen.slides) || []).map(function (s) { return String(s || '').length; })
         },
         chat: chatLog.map(function (c) { return { id: c.id, kind: c.kind, uid: c.uid, nick: c.nick, text: c.text, ts: c.ts, at: c._at || 0 }; }),
+        /* v2.6 — 채팅 복구 상태(테스트용): 50개 밖 evicted 수 · 재전송 횟수 기록 수 */
+        chatEvictedCount: chatEvictedQueue.length,
+        chatRepairTryCount: Object.keys(chatRepairTries).length,
+        chatRepairTriesMap: (function () { var o = {}; for (var k in chatRepairTries) if (Object.prototype.hasOwnProperty.call(chatRepairTries, k)) o[k] = chatRepairTries[k]; return o; })(),
+        chatRoomStateCode: chatStateRoom,
         chatPanelOpen: chatPanelOpen,
         chatUnread: chatUnread,
         quickBarClosed: dom.hudBottom ? dom.hudBottom.classList.contains('qb-closed') : null,

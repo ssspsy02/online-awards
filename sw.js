@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.5 / cache awards-v8
+   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.6 / cache awards-v9
    · HTML·JS·CSS·JSON 요청은 network-first (오프라인/실패 시에만 캐시 폴백)
      → index.html 은 새 버전인데 app.js/styles.css/i18n.js/online.js 는 옛 캐시가
        섞여 실행되는 '버전 엇갈림' 차단. 등록 시 updateViaCache:'none'.
@@ -12,21 +12,23 @@
    · v2.3 — 기본 테마 단일 고정 · 로비부터 BGM 자동 시도/🎵 버튼 (오디오 처리 변경 없음)
    · v2.4 — 🏆 상 수령(상 건네기) 효과음 assets/award.mp3 · 113KB pre-cache 포함(캐시 우선) ·
      부사회자 스크린 깜빡임(screenSeq) · PC 다른 창 사용 중 초대 캐릭터 유지(away presence) — 보안 규칙 무변경
-   · index.html 이 ./styles.css?v=2.5 · ./i18n.js?v=2.5 · ./firebase-config.js?v=2.5 ·
-     ./online.js?v=2.5 · ./app.js?v=2.5 로 요청 → CORE_ASSETS 도 같은 ?v=2.5 URL 로
+   · v2.5 — 동시 채팅 유실 복구 · 다른 방 옛 screenSeq 재입장 게스트 수정 · 감정표현 말풍선 보호 — 보안 규칙 무변경
+   · v2.6 — 채팅 50개 핑퐁(무한 재정렬) 수정(원격 순서 기준 · evicted 300 FIFO · 내 메시지만 최대 2회 재전송) — 보안 규칙 무변경
+   · index.html 이 ./styles.css?v=2.6 · ./i18n.js?v=2.6 · ./firebase-config.js?v=2.6 ·
+     ./online.js?v=2.6 · ./app.js?v=2.6 로 요청 → CORE_ASSETS 도 같은 ?v=2.6 URL 로
      precache, 오프라인 매치는 ignoreSearch 로 안전 폴백
    ════════════════════════════════════════════════════════════════════════ */
-var CACHE_VERSION = 'awards-v8';
+var CACHE_VERSION = 'awards-v9';
 var CACHE_NAME = 'online-awards-' + CACHE_VERSION;
 
 var CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.5',
-  './i18n.js?v=2.5',
-  './firebase-config.js?v=2.5',
-  './online.js?v=2.5',
-  './app.js?v=2.5',
+  './styles.css?v=2.6',
+  './i18n.js?v=2.6',
+  './firebase-config.js?v=2.6',
+  './online.js?v=2.6',
+  './app.js?v=2.6',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

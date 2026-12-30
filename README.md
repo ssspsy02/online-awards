@@ -1,14 +1,33 @@
-# 🏆 온라인 시상식 무대 (`online-awards`) v2.5
+# 🏆 온라인 시상식 무대 (`online-awards`) v2.6
 
 레드카펫 입장 로비 → **시상식 무대 & 관객석** 탑다운 도트 맵에서 함께 즐기는 독립 웹앱(PWA)입니다.
 기존 `saengka-online`(생카)과 같은 방식이지만 **카페가 무대·관객석으로 바뀐** 별도 앱이며,
 기존 프로젝트 파일은 하나도 수정하지 않았습니다. (읽기·에셋 복사만 함)
 **굿즈·럭키드로우는 넣지 않았습니다.** (방문객 티켓 = 🎟️ VIP 초대권, 웰컴 기프트, 웰컴 드링크만)
 
-- 버전: **v2.5**
+- 버전: **v2.6**
 - 라이브: https://ssspsy02.github.io/online-awards/ (GitHub 공개 저장소 `ssspsy02/online-awards`, GitHub Pages `main` / 루트)
-- 코드 버전 쿼리: `?v=2.5` (HTML·JS·CSS 버전 엇갈림 방지)
-- 서비스 워커 캐시: `online-awards-awards-v8` (`sw.js` `CACHE_VERSION = 'awards-v8'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3·award.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+- 코드 버전 쿼리: `?v=2.6` (HTML·JS·CSS 버전 엇갈림 방지)
+- 서비스 워커 캐시: `online-awards-awards-v9` (`sw.js` `CACHE_VERSION = 'awards-v9'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3·award.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+
+### v2.6 변경 사항 (2026-12-30) — 채팅 50개 핑퐁(무한 재정렬) 근본 수정 + 전용 무료 Firebase 프로젝트 분리
+
+사용자 제보(`[#19957]`): *"시상식 이거 채팅기록 있자나 너무 많아서 그런지 막 왔다갔다해"* — 채팅 헤더가 `채팅 (50)` 인 상태에서 항목들이 고속으로 번갈아 재정렬/재렌더돼 글씨가 겹쳐 보였습니다. `firestore.rules` 의 **awards 보안 조건은 100% 그대로**, `online.js`·`i18n.js`·`styles.css`·다른 프로젝트는 **무변경**입니다.
+
+1. **💬 채팅 50개 핑퐁(무한 재정렬) 근본 수정 (`app.js` `applyRemoteChat`)**
+   - **원인**: `applyRemoteChat` 이 원격에 없는 **모든** 로컬 메시지(`missing`)를 다시 끼워 넣고, 클라이언트마다 다른 로컬 수신 시각(`_at`)으로 정렬한 뒤 `.slice(-50)` 했습니다. 채팅이 50개에 도달하면 클라이언트 A·B가 서로 다른 50개 슬라이스/순서를 갖게 되고, **내 메시지가 아닌 남의 메시지까지** `pending` 으로 판단해 `pushChat(chatLog)` 를 반복 호출 → Firestore `keys.chat` **무한 핑퐁 덮어쓰기** + 매 스냅샷마다 `renderChatPanel()` DOM 순서 뒤집힘(재현: v2.5 에서 2.6초 조용한 창에 클라이언트당 pushChat 8~10회 · 원격 keys.chat 쓰기 37회 · 채팅 DOM Mutation 800~1000건).
+   - **수정 — 원격 순서 단일 기준**: 원격 배열(`list`)의 순서를 그대로 기준으로 삼아, `_at` 정렬을 제거했습니다(원격 항목끼리 순서가 뒤집히지 않음 · 기존 로컬 객체는 표시 시각 `_at` 유지용으로 재사용하고 내용은 원격 값을 따름).
+   - **`evictedChatIds` (최대 300개 FIFO 캡)**: 50개 창(`CHAT_MAX = 50`) 밖으로 밀려난 메시지 ID를 기록해, 한 번 밀려난 옛 메시지가 다시 병합·재전송으로 되살아나지 않게 차단합니다.
+   - **내 메시지만, 제한 횟수만 복구(`repair`)**: `pending` 재전송 대상은 **`c.uid === myUid`(내가 직접 보낸 메시지) + `!remoteIds[c.id]` + `!evictedChatIds[c.id]` + `now - c._at <= CHAT_REPAIR_MS`(15초) + `chatRepairTries[c.id] < 상한`** 인 경우로 엄격히 제한했습니다.
+     - 상한은 **50개 창이 찬 상태에서 메시지당 최대 2회**(`CHAT_REPAIR_MAX_TRIES = 2`, 한 번 찬 상태에서 시도한 메시지는 2회로 고정해 창 길이가 잠깐 줄어도 되돌아가지 않음). 50개가 아직 안 찬 상태에서는 8명 동시 전송 합집합 수렴을 위해 회차 여유(최대 12회, 15초 창 안에서만)를 둡니다.
+     - **남의 메시지·50개 밖으로 밀려난 메시지는 절대 재전송(`pushChat`)하지 않습니다.**
+     - 재전송은 클라이언트마다 최소 500ms 간격(`online.js` 350ms 디바운스가 끝나 실제 쓰기가 나간 뒤에만 시도) · 최신 목록으로 디바운스 교체(낡은 목록이 뒤늦게 덮어쓰는 것 방지) · `leaveRoom`/다른 방 이동 시 `evictedChatIds`·`repairTries` 초기화.
+   - **DOM 안전장치**: `renderChatPanel()` 은 실제 새 메시지·내용 변경(`changed || fresh`)이 있을 때만 호출되고 `chatPanelSig` 비교로 같은 50개가 반복돼도 `insertBefore`/`scrollTop` 을 건드리지 않습니다(같은 50개 스냅샷 반복·`ts` 만 바뀐 스냅샷에서 DOM Mutation 0건 실측).
+   - **검증 (`test_chat50_pingpong.py`, 8명 · Firebase 모킹 · 규칙 대조 브로커)**: 8명 × 8파도 = 64건 동시 전송(누적 78건 > 50) 후 정착 → **조용한 창 2.6초에 추가 pushChat 0회 · keys.chat 원격 쓰기 0회 · 채팅 DOM Mutation 0건**, 8명 전원 **채팅 50개 · 순서 100% 동일(id 배열 완전 일치)·원격 문서와 동일**, 만석 상태 동시 전송 8건의 재전송 시도 **메시지당 최대 2회 이하**. 8명 동시 전송 1파도 8건·2명 0/200/350ms 간격 6건 모두 전원 보존(유실 0). `test_8p_online.py` 57 PASS · 나머지 회귀 전부 0 FAIL.
+2. **🔥 전용 무료 Firebase 프로젝트로 분리 (`online-awards-c49bb`)** — 사용자가 새로 만든 전용 무료 Spark 프로젝트(`#20088`, `#20123`)
+   - `firebase-config.js`: `projectId: "online-awards-c49bb"`(authDomain `online-awards-c49bb.firebaseapp.com` · storageBucket `online-awards-c49bb.firebasestorage.app` · messagingSenderId `411369276556` · appId `1:411369276556:web:3f749c6a7b48b7a47227a9`)로 교체. 온라인 생카(`saengka-online`)와 무료 일일 한도(읽기 5만/쓰기 2만)를 나눠 쓰지 않습니다. **`exports/saengka-online/` 은 무변경.**
+   - `firestore.rules`: 전용 프로젝트 `online-awards-c49bb` 용 **`awards/{roomCode}` 단독 규칙 파일**로 정리(주석 포함 · `awards` 보안 조건은 기존 통합본과 100% 동일 · `saengka/` 블록 없음).
+3. **버전**: `index.html` `?v=2.6` (5태그) · `app.js` `VERSION = '2.6'` · `sw.js` `CACHE_VERSION = 'awards-v9'` (`CORE_ASSETS` 도 `?v=2.6`) · `exports/online-awards.zip` + `.sha256` 재생성.
 
 ### v2.5 변경 사항 (2026-12-30) — 8인 실전 전수점검에서 발견한 실제 버그 3건 최소 수정
 
@@ -214,14 +233,15 @@ python3 -m http.server 8080
 
 ## 3. 실시간 온라인 (`👥` · `online.js` + `firebase-config.js`)
 
-기존 온라인 생카(`saengka-online`)와 **같은 무료 Firebase Spark 프로젝트를 재사용**하되, Firestore 컬렉션을 **100% 분리**했습니다.
+**v2.6부터 온라인 시상식 전용 무료 Firebase Spark 프로젝트 `online-awards-c49bb`** 를 씁니다(생카 `saengka-online` 프로젝트와 분리 — 무료 일일 한도 분리). Firestore 컬렉션은 `awards/` 만 사용합니다.
 
 | 구분 | 온라인 생카 | 온라인 시상식 |
 |---|---|---|
+| Firebase 프로젝트 | `saengka-online` | **`online-awards-c49bb`** (v2.6 전용 분리) |
 | 방 문서 | `saengka/{cafeCode}` | **`awards/{roomCode}`** (`kind: 'awards'`, `XXXX-XXXX`) |
 | 큰 이미지 | `saengka/{cafeCode}/assets/{assetKey}` | **`awards/{roomCode}/assets/{assetKey}`** (웰컴 기프트 `gift_image` · 이미지 슬라이드 `slide_0..` — 950KB 안전선) |
 
-- `firebase-config.js` 의 값(`projectId: "saengka-online"` 등)은 `exports/saengka-online/firebase-config.js` 와 **동일한 공개 값** 그대로입니다. (생카 파일은 수정하지 않음)
+- `firebase-config.js` 의 값은 **전용 프로젝트 `online-awards-c49bb`** (`projectId: "online-awards-c49bb"` · apiKey·authDomain·storageBucket·messagingSenderId·appId) 공개 값입니다. (생카 `exports/saengka-online/firebase-config.js` 는 수정하지 않음)
 - **초대 링크**: `?awards=XXXX-XXXX` 또는 `?room=XXXX-XXXX` 로 자동 입장. `👥` 버튼(온라인 모달)에서 방 만들기 · 방 코드로 입장 · 방 코드/초대 링크 복사 · 방 나가기 · 접속자 목록(방장의 `🎤 MC 지정/해제`) 확인
 - **게스트(방장이 아닌 접속자)에게는 `⚙️` 주최자 관리 버튼이 숨겨집니다.** MC도 ⚙️는 숨겨집니다(권한은 `🏆 상 건네기` + 슬라이드 넘기기만). 로컬 모드(방 미접속)에서는 내 기기 저장소로 관리 가능
 - 한 방 최대 **10명**
@@ -229,22 +249,22 @@ python3 -m http.server 8080
   - `presence`: 닉네임 · 아바타 · 좌표 · 방향 · 좌석 · 드링크 · 말풍선 — 타인 이동은 **280px/s 보간**, 2초 스로틀 + 정지 후 최종 좌표 1회, 동일 값 스킵, 12초 heartbeat, **25초 이상 갱신 없는 유령 정리(방장, 20초 간격)**. 신선도는 **로컬 목격 시각(presenceSeen)** 기준(기기 시계 오차 무관), 내 presence가 사라지면 자동 재전송
   - `meta`: 행사 정보 · 시상 부문 · 현재 발표 부문 · 웰컴 기프트(`allowGiftDownload`) · **무대 스크린(`screen`: kind/youtubeId/gsheetUrl/discordUrl/slides/slideIndex)** · **MC 명단(`mcUids`)** — 방장만(700ms 디바운스). `meta.screen.slideIndex` 는 방장·MC가 **부분 업데이트**로 동기화
   - `guestbook`: 축하 방명록 (400ms 디바운스, id 합집합 병합, 무깜빡임)
-  - `chat` (v2.0): 채팅 · 수상 소감 · 축하 공지 로그 — 최근 **50개**, 350ms 디바운스, id 합집합 병합(로컬 수신 시각 `_at` 기준 정렬), 무깜빡임
+  - `chat` (v2.0 · **v2.6 수정**): 채팅 · 수상 소감 · 축하 공지 로그 — 최근 **50개**, 350ms 디바운스, **원격 배열 순서가 단일 기준**(v2.6 — `_at` 정렬 제거), 50개 밖으로 밀려난 메시지는 `evictedChatIds`(300 FIFO)로 차단, 원격에 없는 **내 메시지만** 최근 15초·창이 찬 상태에서 최대 2회 재전송(남의 메시지 재전송 0), 무깜빡임
   - `fx.<uid>` (v2.0): **접속자별 자기 슬롯**에만 쓰는 이펙트 이벤트 — `award`(부문 발표) · `reaction`(감정표현) · `throw`(꽃/토마토) · `give`(MC 상 건네기). 새 이벤트 id가 들어오면 로컬 수신 즉시 실행(첫 스냅샷은 재생 안 함 → 시계 오차·동시 클릭 충돌 없음)
 - **안전장치**: 모든 요청 **15초 타임아웃** · 같은 값 쓰기 스킵 · **무료 일일 한도 초과(`resource-exhausted`) 시 친절 안내 + 로컬 모드 자동 폴백** · 권한 오류/오프라인/익명 로그인 실패/방 없음/정원 초과/잘못된 코드 등 한국어 안내 · 연결이 끊겨도 앱은 로컬 모드로 100% 계속 동작
 - 브라우저가 숨겨지거나 페이지를 떠나면 내 presence를 정리하고, 다시 보이면 즉시 재전송
 
-### ⚠️ Firestore 규칙 게시 (통합 `firestore.rules`)
+### ⚠️ Firestore 규칙 게시 (v2.6 — 전용 프로젝트 `online-awards-c49bb` 용 `awards/` 단독 규칙)
 
-`exports/online-awards/firestore.rules` 는 **통합본**이며 v2.0에서 **변경하지 않았습니다**(새 키 `chat` · `fx.<uid>` · `meta.screen` · `meta.mcUids` 는 기존 `keys` 맵 안에 들어가므로 그대로 동작).
+`exports/online-awards/firestore.rules` 는 **v2.6부터 전용 프로젝트 `online-awards-c49bb` 용 `awards/{roomCode}` 단독 규칙 파일**입니다(생카 `saengka/` 블록 없음).
 
-- 기존 `exports/saengka-online/firestore.rules` 의 **`match /saengka/{cafeCode}` 블록을 문구·들여쓰기까지 100% 그대로 보존**하고, 그 아래에 `match /awards/{roomCode}` + `match /awards/{roomCode}/assets/{assetKey}` 블록이 있습니다.
+- `match /awards/{roomCode}` + `match /awards/{roomCode}/assets/{assetKey}` 블록의 **보안 조건은 기존 통합본(v1.0)의 awards 블록과 100% 동일**합니다(get: 방 코드 아는 로그인 사용자 · list 불가 · create/update: `kind=='awards'`·`keys is map`·`updatedBy==auth.uid` · delete 불가 · assets: `k==assetKey`·`v is string`·`by==auth.uid` · 그 밖의 모든 경로 차단).
 - **콘솔 게시 방법**
-  1. <https://console.firebase.google.com> → 프로젝트 **`saengka-online`** 선택
+  1. <https://console.firebase.google.com> → 프로젝트 **`online-awards-c49bb`** 선택
   2. 왼쪽 **Firestore Database → 규칙(Rules)** 탭
   3. 이 저장소의 `firestore.rules` **전체 내용**을 그대로 붙여넣고 **[게시(Publish)]**
-  4. Authentication → Sign-in method → **익명(Anonymous)** 이 켜져 있는지 확인 (생카와 공용)
-- 주의: 게시하면 통합본 전체(생카 블록 + 시상식 블록)로 대체됩니다. 생카 블록은 원문 그대로라 생카 앱도 계속 정상 동작합니다.
+  4. Authentication → Sign-in method → **익명(Anonymous)** 사용 설정
+- `exports/saengka-online/firestore.rules`(생카 통합본)는 건드리지 않았습니다. 생카는 기존 `saengka-online` 프로젝트에서 종전대로 동작합니다.
 
 ---
 
@@ -275,9 +295,9 @@ exports/online-awards/
 ├── i18n.js               UI 라벨 번역 ko/en/ja/zh
 ├── app.js                로비/맵 Canvas 렌더 · 이동·충돌·좌석 · 드링크/기프트/포토월/방명록/티켓/관리 · 감정표현·던지기·수상 소감·채팅·MC·상 건네기·무대 보기 · 온라인 훅
 ├── online.js             실시간 온라인 (awards/{roomCode} · Firestore · presence/meta/guestbook/chat/fx/slide)
-├── firebase-config.js    saengka-online 과 동일한 공개 Firebase 설정 (window.AWARDS_FIREBASE_CONFIG)
-├── firestore.rules       통합 보안 규칙 (v1.0과 동일 · 변경 없음)
-├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3/award.mp3, cache awards-v8 · bgm.m4a 미가로채기)
+├── firebase-config.js    v2.6 전용 무료 Firebase 프로젝트 online-awards-c49bb 공개 설정 (window.AWARDS_FIREBASE_CONFIG)
+├── firestore.rules       v2.6 전용 보안 규칙 (online-awards-c49bb · awards/{roomCode} 단독 · awards 보안 조건은 기존과 100% 동일)
+├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3/award.mp3, cache awards-v9 · bgm.m4a 미가로채기)
 ├── manifest.json         PWA 매니페스트
 ├── icon-192.png / icon-512.png / apple-touch-icon.png
 └── assets/
@@ -441,8 +461,39 @@ Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×102
 
 ---
 
+## 13. 검증 결과 (v2.6 · 로컬 + 라이브) — 채팅 50개 핑퐁 수정 · 전용 Firebase 프로젝트 분리
+
+Playwright(Chromium headless) 실측 — 모든 스위트에서 페이지 콘솔 error/warning/pageerror/4xx/5xx 0건. 테스트 스크립트: `tmp/awards-v26-qa/` · 로그 `out_*.txt`.
+
+| 스위트 | 내용 | 결과 |
+|---|---|---|
+| 정적 QA (`test_static_qa.py`) | esprima 5파일 파싱 · i18n 4언어 353키 완전 대칭 · index.html ID 92 중복 0 · 버튼 30 전부 참조 · `sw.js` `CACHE_VERSION='awards-v9'`·`CORE_ASSETS` 49개 실제 파일·`?v=2.6` · `VERSION='2.6'` · **`firebase-config.js` 전용 프로젝트 `online-awards-c49bb` 값 전부 일치·기존 `saengka-online` 프로젝트 값 잔존 0** · **`firestore.rules` `awards/{roomCode}` 보안 조건 그대로 + `saengka/` 블록 없음** · v2.6 채팅 수정 코드(`_at` 정렬 제거·`CHAT_EVICT_MAX=300`·`CHAT_REPAIR_MAX_TRIES=2`·`c.uid !== myId`·`resetChatRepairState`·`chatStateRoom`) · JSON.parse 4곳 try/catch · innerHTML 미이스케이프 0 · update 8곳 `updatedBy==auth.uid` | **40 PASS / 0 FAIL** |
+| **채팅 50개 핑퐁 재현·차단** (`test_chat50_pingpong.py`) — 8명(주최자 1280 + 게스트 7명 390/768/1280, 시계 −120s/+180s/0 혼합) · Firebase 모킹 · 규칙 대조 브로커 · **패널 연 주최자·관객2 포함 8명 DOM MutationObserver** | **T1** 8명 동시 전송 1파도 8건 → 8명 전원·문서 8건 보존, 전원 순서 동일, 정착 후 2.2초 추가 pushChat 0 · **T1b** 2명 0/200/350ms 간격 6건 전원 보존 · **T2** 8명×8파도=64건 동시 전송(누적 78건>50) → **정착 후 조용한 창 2.6초 추가 pushChat 0회·keys.chat 원격 쓰기 0회·채팅 DOM Mutation 0건**, 8명 전원 같은 길이(≤50)·**순서 100% 동일(id 배열 완전 일치)·원격 문서와 동일**, evicted 기록 > 0 · **T2d** 순차 전송으로 정확히 50개 채움 · **T2c** 만석(50) 상태 8명 동시 8건 → 조용한 창 2.6초 push/write/DOM 0, 8명 50개 순서 일치·문서 일치, **재전송 시도 메시지당 최대 2회 이하** · **T3a/3b** 같은 50개 스냅샷 반복(ts만 변경·동일 재쓰기) → DOM Mutation 0·pushChat 0·원격 쓰기 0 · **T4** `leaveRoom` → evicted·repairTries·방 코드 초기화, 재입장 후 50개 순서 유지 · 규칙 permission-denied 0 · 콘솔 0 | **28 PASS / 0 FAIL** |
+| **8인 실전 온라인 회귀** (`test_8p_online.py`) — 주최자+부MC+관객 6명 · 시계 −120s/+180s/0 | 8명 입장·피어 7명·닉네임 정확(시계 오차 무관) · MC 지정/해제·권한 경계(버튼 3종 숨김·전용 함수 7종 차단) · 8좌석 착석·드링크 50%→0% 컵 제거 · 부MC 스크린 5연속+버스트 `screenSeq` 역전 0·전원 일치 · 주최자+부MC 동시 조작 4케이스 수렴 · 늦은 접속자(수상 결과·MC·드링크·피어 8명) · 새로고침 재접속 유지 · 감정표현 8종·던지기 8개 동시 · **8명 동시 채팅 8건 → 8명 전원·문서 8건 합집합 수렴(유실 0)** · HTML/긴 문구 XSS 0 · 특수문자 행사명 원문 · PC 호스트 다른 창(62초 `away`) 7명 유지→복귀→`leaveRoom` 즉시 퇴장 · 다른 방 옛 `screenSeq` 재입장 게스트 정상 수신 · 규칙 위반 0·콘솔 0 | **57 PASS / 0 FAIL** |
+| **오디오 회귀** (`test_audio.py`) | 로비/HUD BGM · YouTube 미니·무대 보기·영상 창 pause/복귀 · 드럼롤↔award.mp3 상호 정지 · 기기별 🔇 독립 · NotAllowed/NotSupported 폴백 | **38 PASS / 0 FAIL** |
+| **시각·레이아웃·입력 엣지 ×3뷰포트** (`test_local_edges.py`) | HUD 7버튼 · 조이스틱 · 8감정표현+배지 · 연타 쿨타임 · 드링크 0% 컵 제거 · 연단 Y-sort · HTML 태그 채팅 · 미니 플레이어+모달 9종 · 빈 부문/특수문자 행사명 · 콘솔 0 | **99 PASS / 0 FAIL** |
+| **견고성 추가** (`test_robust_extra.py`) | localStorage 예외 차단 · 깨진/타입불일치 JSON 부팅 · SW `awards-v9` 캐시·오프라인 재로드 · 잘못된 `?room/?awards/?cafe=` · 온라인 모달 코드 정규화/없는 방 안내 · 콘솔 0 | **27 PASS / 0 FAIL** |
+| v2.5 회귀 4종 (버전 문자열만 v2.6으로 갱신해 재실행) | `test_core_v25.py` 271 PASS · `test_robust_v25.py` 38 PASS · `test_online_v25.py` 90 PASS · `test_v25_features.py` 83 PASS | **482 PASS / 0 FAIL** |
+
+**v2.6 로컬 합계: 771 PASS / 0 FAIL.**
+
+#### 채팅 50개 핑퐁 재현 → 수정 증거 (`tmp/awards-v26-qa/test_chat50_pingpong.py`, 8명 · 64건 동시 전송 후 정착)
+
+| 지표 (정착 후 조용한 창 2.6초) | 수정 전 (v2.5) | 수정 후 (v2.6) |
+|---|---|---|
+| 추가 pushChat 호출 (8명) | 클라이언트당 8~10회 (계속) | **0회** |
+| `keys.chat` 원격 덮어쓰기 | 37회 | **0회** |
+| 채팅 DOM Mutation (8명) | 800~1000건 | **0건** |
+| 8명 채팅 순서 일치 | 불일치 (문서와도 불일치) | **100% 동일 · 원격 문서와 동일** |
+| 8명 동시 전송 1파도 보존 | 8건 유지(순서는 클라이언트마다 달랐음) | **8건 전원 보존 · 순서 동일** |
+
+스크린샷(`downloads/online-awards-v2-6-shots/`): `v2.6_chat50_stable_1280.png`(주최자 1280×800 · 채팅 헤더 `채팅 (50)` · 50개 항목 안정 표시).
+
+---
+
 ## 8. 범위 메모
 
+- **v2.6 (2026-12-30)**: 💬 채팅 50개 핑퐁(무한 재정렬) 근본 수정 — 원격 순서 단일 기준(`_at` 정렬 제거) · `evictedChatIds`(300 FIFO)로 50개 밖 메시지 부활 차단 · 원격에 없는 **내 메시지만** 최대 2회(창이 찬 상태) 재전송 · 남의 메시지 재전송 0 · `renderChatPanel` 변경 시에만 갱신. 🔥 전용 무료 Firebase 프로젝트 **`online-awards-c49bb`** 로 분리(`firebase-config.js` 교체 · `firestore.rules` awards 단독 · 생카 무변경). `?v=2.6` · `CACHE_VERSION='awards-v9'` · `VERSION='2.6'`. 무료(0원)만 사용.
 - **v2.5 (2026-12-30)**: 8인 실전 전수점검에서 발견한 실제 버그 3건 최소 수정 — 동시 채팅 유실 복구(최근 15초 내 원격에 없는 내 메시지 재전송 → 합집합 수렴) · 다른 방의 옛 `screenSeq` 가 새 방 화면을 막던 재입장 게스트 버그 수정(방 코드 바뀐 게스트 화면 상태 초기화) · 감정표현 fx 말풍선이 빈 presence 스냅샷에 덮이던 문제 보호(2.5초). `?v=2.5` · `CACHE_VERSION='awards-v8'` · `VERSION='2.5'`. `firestore.rules`·`online.js`·`i18n.js`·`styles.css` 무변경. 무료(0원)만 사용.
 - **v2.4 (2026-12-30)**: 🏆 상 수령(상 건네기·수상) 효과음 = 실제 MP3(`assets/award.mp3` · 4.164s · 48kHz stereo · 115,420 B · 사용자 제공 원본 그대로 · 볼륨 0.70 · 드럼롤 재생 중이면 정지 후 재생 · 실패 시 합성 팡파르 폴백 · `awards-v1_sfx` 음소거 연동) · 📱 부사회자(지정 MC) 스크린 클릭 깜빡임 근본 수정(`meta.screenSeq` 단조 증가 순서 번호 · 낡은 스냅샷이 낙관적 화면 전환을 되돌리지 않음 · `firestore.rules` 무변경) · 🖥️ PC 다른 창 사용 중 캐릭터 유지(presence `away` 플래그 · `STALE_MS` 120초 · `away` 피어 10분 · 숨김 시 away 하트비트 1회 · `presenceSeen` 로컬 시계 오차 방어 유지). `?v=2.4` · `CACHE_VERSION='awards-v7'` · `VERSION='2.4'`. `firestore.rules` 무변경. 무료(0원)만 사용.
 - **v2.3 (2026-12-30)**: 기본(로열 골드 · 레드·골드) 테마 단일 고정 — `🎨` 테마 버튼·테마 선택 UI 제거, 예전 저장값·외부 값 무시, 타 테마 CSS/i18n 정리 · 로비(첫 화면) 진입 즉시 내장 BGM 재생 시도(자동재생 허용 시 바로 · `NotAllowedError` 차단 시 콘솔 0으로 대기 → 로비 `🎵 BGM` 버튼/화면/`입장` 버튼 첫 터치 1번에 재생) · 로비 `🎵 BGM` 제어 버튼(ON/OFF + 재생 중 표시 · 맵 HUD `🎵` 과 `awards_v1_bgm` 공유 · 기기별 독립). `?v=2.3` · `CACHE_VERSION='awards-v6'` · `VERSION='2.3'`. `firestore.rules` 무변경. 무료(0원)만 사용.
