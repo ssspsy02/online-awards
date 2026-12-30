@@ -511,6 +511,28 @@ Playwright(Chromium headless) 실측 — 모든 스위트에서 페이지 콘솔
 
 ---
 
+## 14. 검증 결과 (v2.7 · 로컬 + 라이브) — 🏆 공동수상(다중 수상자 선택)
+
+Playwright(Chromium headless) 실측 — 모든 스위트에서 페이지 콘솔 error/warning/pageerror/4xx/5xx 0건. 테스트 스크립트: `tmp/awards-v27-qa/` · 로그 `out_*.txt`.
+
+| 스위트 | 내용 | 결과 |
+|---|---|---|
+| 정적 QA (`test_static_qa.py`) | esprima 5파일 파싱 · i18n 4언어 359키 완전 대칭(신규 7키 포함) · index.html ID 92 중복 0 · 버튼 30 전부 참조 · `sw.js` `CACHE_VERSION='awards-v10'`·`CORE_ASSETS` 49개 실제 파일·`?v=2.7` · `VERSION='2.7'` · `firebase-config.js` 전용 `online-awards-c49bb` 그대로 · `firestore.rules` 무변경 · 채팅 50개 핑퐁 수정 코드 유지 · innerHTML 미이스케이프 0 · update 8곳 `updatedBy==auth.uid` | **40 PASS / 0 FAIL** |
+| **🏆 공동수상 실측** (`test_joint_award_v27.py`) — 5명(주최자 1280 + 게스트 4명 390/768/1280/390, 부MC 망고 390) · Firebase 모킹 · 규칙 대조 브로커 | **A** 체크박스 모달(무대 전체·나·접속자 4명, 기본 무대 전체) · 개별 선택 시 무대 전체 자동 해제 · 2명 체크 → `🤝 공동수상 2명 — 지좐 · 별이` · 무대 전체↔개별 배타 · **B** 2명 공동수상 → `fx.targetUids/targetNicks/joint` + 하위 호환 `targetUid/targetNick`(지좐 · 별이) · 5명 전원 `screenResult.winner/winners/joint` · 토스트`공동수상 · 최고의 순간 상 — 지좐 · 별이` · 채팅 공지 동일 · 컨페티 · 트로피 2명 · `award.mp3` 5명 전원 +1 · `keys.meta.result` winners 저장 · **C** 부MC(390) 3명 공동수상 → `망고 · 지좐 · 별이` · 390 모달 넘침 0 · 스테이지 스크린 spy(공동수상 배지 + 세 이름 한 줄 · 모든 텍스트 298..662×86..244 안 — 잘림·넘침 0) · 무대 보기 카드 `🏆 공동수상 · 망고 · 지좐 · 별이` · **D** 늦은 접속자 winner 합성 문자열+winners 배열+joint 복원 · **E** 게스트 지좐 새로고침 재입장 → 공동수상 결과 유지 · **F** 1명 단독(공동수상 표기 0 · 기존과 동일한 winner/문구 · 스크린 `🏆 달이` 한 줄 · 트로피 1명) · 무대 전체 회귀 · 호출 호환 `doGiveAward(award, uid, msg)` · `doGiveAward(award, [uid1,uid2], msg)` · `{targetUid}` 객체 · **G** 8명 12자 긴 이름 → winners 8명 · winner 200자 잘림 없음 · 이름 8개 전부 줄바꿈 표시 · 글자 자동 축소(15px 미만) · 영역 안(잘림 0) · **H** 일반 관객 모달·배열/객체/위치 호출 전부 false · **I** 콘솔 0 · 규칙 permission-denied 0 | **47 PASS / 0 FAIL** |
+| **채팅 50개 핑퐁 회귀** (`test_chat50_pingpong.py`) — 8명 | 정착 후 조용한 창 2.6초 추가 pushChat 0회 · keys.chat 원격 쓰기 0회 · 채팅 DOM Mutation 0건 · 8명 50개 순서 100% 동일·문서 일치 · 만석 재전송 메시지당 최대 2회 · leaveRoom 초기화 · 콘솔 0 | **28 PASS / 0 FAIL** |
+| **8인 실전 온라인 회귀** (`test_8p_online.py`) | 8명 입장·MC·좌석·드링크·부MC 스크린 깜빡임 0·동시 조작 수렴·늦은 접속자·새로고침·감정표현/던지기/채팅 수렴·XSS 0·away 62초·옛 screenSeq 재입장 · 규칙 위반 0 · 콘솔 0 | **57 PASS / 0 FAIL** |
+| **오디오 회귀** (`test_audio.py`) | 로비/HUD BGM · YouTube pause/복귀 · 드럼롤↔award.mp3 상호 정지 · SFX 토글 · 폴백 | **38 PASS / 0 FAIL** |
+| **시각·레이아웃·입력 엣지 ×3뷰포트** (`test_local_edges.py`) | HUD 7버튼 · 조이스틱 · 감정표현/던지기 · 드링크 · 연단 · 모달 9종(상 건네기 다중 선택 포함) 가로 넘침 0 · 콘솔 0 | **99 PASS / 0 FAIL** |
+| **견고성 추가** (`test_robust_extra.py`) | localStorage 예외 · 깨진 JSON · SW `awards-v10` 캐시·오프라인 재로드 · 잘못된 파라미터 · 콘솔 0 | **27 PASS / 0 FAIL** |
+| v2.5 회귀 4종 (버전 문자열만 v2.7로 갱신 + 상 건네기 대상 선택을 체크박스로 갱신해 재실행) | `test_core_v25.py` 271 PASS · `test_robust_v25.py` 38 PASS · `test_online_v25.py` 90 PASS · `test_v25_features.py` 83 PASS | **482 PASS / 0 FAIL** |
+| **라이브 (GitHub Pages)** (`live_verify_v27.py`) — 390·768·1280 | HTTP 200 · `version == 2.7` · `?v=2.7` 5태그·로드 리소스 전부 `?v=2.7` · `sw.js` `awards-v10` · SW 캐시 `online-awards-awards-v10` 만 존재(`?v=2.7` 에셋·award.mp3·drumroll.mp3 캐시 · bgm.m4a 미캐시) · 라이브 `AWARDS_FIREBASE_CONFIG.projectId == online-awards-c49bb` · 로비 회귀 · 상 건네기 모달 체크박스(무대 전체+나 · 체크 시 안내) · 라이브 공동수상(`소영 · 망고` · winners/joint · flash · 트로피 2 · award.mp3 +1 · 채팅 공지 · 무대 보기 카드 `🏆 공동수상`) · award.mp3 재생·드럼롤 정지·SFX 토글 · 콘솔 0 | **75 PASS / 0 FAIL** |
+
+**v2.7 합계: 로컬 818 PASS / 0 FAIL + 라이브 75 PASS / 0 FAIL.** (라이브 파일 8종 로컬=라이브 SHA-256 동일 · GitHub Pages 빌드 `built`)
+
+스크린샷(`downloads/online-awards-v2-7-shots/`): `v2.7_give_multi_modal_390.png`(부MC 390×844 · 3명 체크한 공동수상 안내) · `v2.7_joint_award_screen_1280.png`(주최자 무대 보기 1280×800 · `🏆 공동수상` 배지 + `망고 · 지좐 · 별이` + 무대 보기 카드) · 라이브 추가 `v2.7_live_joint_stage_1280.png` · `v2.7_live_map_390.png`.
+
+---
+
 ## 8. 범위 메모
 
 - **v2.7 (2026-12-30)**: 🏆 공동수상(다중 수상자 선택) — 상 건네기 체크박스 다중 선택(무대 전체 옵션 유지·1명은 기존 단독과 동일) · `targetUids`/`targetNicks`/`joint` + 하위 호환 `targetUid`/`targetNick` · `🏆 공동수상` 배지 + 수상자 전원 이름 자동 줄바꿈·축소(잘림 0) · 전원 트로피·컨페티·award.mp3 · `meta.result.winners` 배열 동기화(늦은 접속자·새로고침 복원). `?v=2.7` · `CACHE_VERSION='awards-v10'` · `VERSION='2.7'`. `firestore.rules`·`firebase-config.js` 무변경. 무료(0원)만 사용.
