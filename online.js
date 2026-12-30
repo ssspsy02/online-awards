@@ -298,16 +298,19 @@
       slideIndex: Math.max(0, Math.min(SLIDE_MAX - 1, Math.round(Number(sc.slideIndex) || 0)))
     };
     var mcUids = (Array.isArray(meta.mcUids) ? meta.mcUids : []).slice(0, 20).map(function (u) { return String(u || '').slice(0, 64); }).filter(function (u) { return !!u; });
-    /* v2.1 — 다음 수여/발표·기본 스크린 전까지 스크린에 고정되는 마지막 수상 결과 (keys.meta.result 로 전원·새 접속자 동기화) */
+    /* v2.1 — 다음 수여/발표·기본 스크린 전까지 스크린에 고정되는 마지막 수상 결과 (keys.meta.result 로 전원·새 접속자 동기화)
+       v2.7 — 공동수상: 합성 winner 문자열(최대 200자)과 winners 배열을 그대로 동기화 */
     var resultOut = null;
     if (meta.result && typeof meta.result === 'object') {
       var rAward = String(meta.result.award || '').slice(0, 60);
-      var rWinner = String(meta.result.winner || '').slice(0, 60);
+      var rWinner = String(meta.result.winner || '').slice(0, 200);
+      var rWinners = (Array.isArray(meta.result.winners) ? meta.result.winners : []).slice(0, 12).map(function (w) { return String(w == null ? '' : w).trim().slice(0, 40); }).filter(function (w) { return !!w; });
       if (rAward || rWinner) {
         resultOut = {
           kind: meta.result.kind === 'award' ? 'award' : 'give',
           award: rAward,
           winner: rWinner,
+          winners: rWinners,
           message: String(meta.result.message || '').slice(0, 120),
           ts: Math.max(0, Math.round(Number(meta.result.ts) || 0))
         };

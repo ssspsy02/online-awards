@@ -711,6 +711,33 @@ body.stage-view-open #mapCanvas { filter: brightness(0.45) saturate(0.8); }
 .chip.active { background: rgba(242, 201, 94, 0.22); border-color: var(--gold); color: var(--gold-l); font-weight: 700; }
 .photo-controls .btn { margin-top: 12px; }
 
+/* ── v2.7 상 건네기 대상자 다중 선택(공동수상) ── */
+.give-target-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.give-target-opt {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 10px; min-height: 32px; max-width: 100%; border-radius: 999px;
+  border: 1.5px solid rgba(242, 201, 94, 0.35); background: rgba(255, 255, 255, 0.05);
+  color: var(--text); font-family: inherit; font-size: 11px; cursor: pointer; user-select: none;
+}
+.give-target-opt.give-target-stage { border-style: dashed; }
+.give-target-opt.give-target-stage.on { border-style: solid; }
+.give-target-opt input.give-target-cb {
+  appearance: none; -webkit-appearance: none;
+  width: 14px; height: 14px; margin: 0; flex: 0 0 auto; position: relative;
+  border-radius: 4px; border: 1.5px solid rgba(242, 201, 94, 0.6); background: rgba(8, 5, 20, 0.5);
+}
+.give-target-opt input.give-target-cb:checked { background: var(--gold); border-color: var(--gold); }
+.give-target-opt input.give-target-cb:checked::after {
+  content: '✓'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -52%);
+  font-size: 10px; font-weight: 700; color: #2a1a04; line-height: 1;
+}
+.give-target-opt input.give-target-cb:focus-visible { outline: 2px solid var(--gold-l); outline-offset: 2px; }
+.give-target-opt.on { background: rgba(242, 201, 94, 0.20); border-color: var(--gold); color: var(--gold-l); font-weight: 700; }
+.give-target-nick { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.give-target-hint { font-family: var(--font-small); font-size: 10px; color: var(--muted); margin: 5px 0 0; line-height: 1.5; }
+.give-picked { font-family: var(--font-small); font-size: 10.5px; color: var(--gold-l); margin: 4px 0 0; line-height: 1.5; word-break: break-word; }
+.give-picked.joint { color: #ffe9a8; }
+
 /* ── 방명록 모달 ── */
 .gb-list { display: flex; flex-direction: column; gap: 8px; max-height: min(40vh, 320px); max-height: min(40dvh, 320px); overflow-y: auto; margin-bottom: 10px; padding-right: 2px; }
 .gb-item { display: flex; gap: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); }

@@ -1,14 +1,33 @@
-# 🏆 온라인 시상식 무대 (`online-awards`) v2.6
+# 🏆 온라인 시상식 무대 (`online-awards`) v2.7
 
 레드카펫 입장 로비 → **시상식 무대 & 관객석** 탑다운 도트 맵에서 함께 즐기는 독립 웹앱(PWA)입니다.
 기존 `saengka-online`(생카)과 같은 방식이지만 **카페가 무대·관객석으로 바뀐** 별도 앱이며,
 기존 프로젝트 파일은 하나도 수정하지 않았습니다. (읽기·에셋 복사만 함)
 **굿즈·럭키드로우는 넣지 않았습니다.** (방문객 티켓 = 🎟️ VIP 초대권, 웰컴 기프트, 웰컴 드링크만)
 
-- 버전: **v2.6**
+- 버전: **v2.7**
 - 라이브: https://ssspsy02.github.io/online-awards/ (GitHub 공개 저장소 `ssspsy02/online-awards`, GitHub Pages `main` / 루트)
-- 코드 버전 쿼리: `?v=2.6` (HTML·JS·CSS 버전 엇갈림 방지)
-- 서비스 워커 캐시: `online-awards-awards-v9` (`sw.js` `CACHE_VERSION = 'awards-v9'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3·award.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+- 코드 버전 쿼리: `?v=2.7` (HTML·JS·CSS 버전 엇갈림 방지)
+- 서비스 워커 캐시: `online-awards-awards-v10` (`sw.js` `CACHE_VERSION = 'awards-v10'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3·award.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+
+### v2.7 변경 사항 (2026-12-30) — 🏆 공동수상(다중 수상자 선택)
+
+사용자 지시(`[#20012]`): *"아 그리고 공동수상도 하게 상줄때 두명이상 선택할수있게 해주세요"* — `firestore.rules` · `firebase-config.js` 무변경(전용 Firebase `online-awards-c49bb` 그대로), 다른 프로젝트 무변경, 결제 없음.
+
+1. **🏆 상 건네기 모달 — 체크박스 다중 선택(`app.js` `renderGiveAwardModal` · `styles.css` · `i18n.js` 4언어)**
+   - 받는 사람 `<select>`를 **체크박스 칩 목록**(`#giveTarget` 그룹 — `🎤 무대 전체 (전원에게)` + `나` + 접속자 전원)으로 바꿔 여러 명을 동시에 고를 수 있습니다. **무대 전체 ↔ 개별 선택은 서로 배타**로 토글되고, 기본값은 기존과 같은 무대 전체입니다.
+   - 선택 상태 안내(`#givePickedNote`): 1명 `선택: 이름` · 2명 이상 `🤝 공동수상 N명 — 망고 · 지좐 · 별이` · 무대 전체 `선택: 무대 전체`.
+   - **1명 선택 = 기존 단독 수상과 동일**(화면·문구·트로피 1개·단독 fx). **2명 이상 = 공동수상**.
+   - 신규 i18n 키(ko/en/ja/zh 대칭): `give.jointBadge` · `give.targetHint` · `give.picked` · `give.pickedJoint` · `toast.giveDoneJoint` · `toast.giveRemoteJoint` (+ `give.sub` · `give.target` · `give.note` 문구 보강).
+2. **공동수상 페이로드·표시 (`app.js` `doGiveAward` · `playGiveFx` · `drawScreenBody` · `online.js` `serializeMeta`)**
+   - `doGiveAward()` 호출 호환: `doGiveAward({ targetUids: [uid1, uid2], award, message })`(새 다중) · `doGiveAward({ targetUid, award, message })`(기존 단독) · `doGiveAward(award, uid, msg)` · `doGiveAward(award, [uid1, uid2], msg)`(위치 인자) 모두 지원.
+   - `fx` 페이로드에 **`targetUids: [...]` · `targetNicks: [...]` · `joint`** 추가. 하위 호환을 위해 기존 필드도 유지: `targetNick = 닉네임 합성 문자열(' · ' 연결)`, `targetUid = targetUids[0] || ''` (무대 전체는 둘 다 빈 값·`무대 전체`).
+   - **수상 스크린(맵 대형 스크린 · 무대 보기 캔버스)**: 공동수상은 부문명을 위로 올리고 **`🏆 공동수상` 배지 + 수상자 전원 이름**을 자동 줄바꿈·축소(`packWinnerNames` · `drawJointWinners`)로 표시 — 3~8명의 긴 이름도 잘림 0. 단독 수상은 기존 레이아웃 그대로(`🏆 이름` 한 줄).
+   - **토스트·채팅 축하 공지·연단 말풍선·무대 보기 카드**: 모두 공동수상 표기와 전원 이름 표시 (`🏆 공동수상 · 베스트상 — 망고 · 지좐`, 카드 `🏆 공동수상 · 망고 · 지좐 · 별이`).
+   - **수상자 캐릭터 연출**: `targetUids`의 **모든 캐릭터 머리 위 트로피**(`trophies[uid]`), 황금 컨페티, `assets/award.mp3` 재생은 1명일 때와 동일하게 전원에게 적용.
+   - **결과 동기화**: `meta.result`에 `winner` 합성 문자열(최대 200자 보존, 기존 60자 슬래시 없음)과 **`winners` 배열**을 함께 저장하고 `online.js` `serializeMeta`도 그대로 실어 보냄 → 늦은 접속자·새로고침(로컬 저장 + `keys.meta`)에도 공동수상 결과 그대로 복원.
+   - **권한**: 방장·지정 MC만 사용 가능(일반 관객은 버튼 숨김 + `doGiveAward` 배열 호출 포함 전부 `false`).
+3. **버전**: `index.html` `?v=2.7` (5태그) · `app.js` `VERSION = '2.7'` · `sw.js` `CACHE_VERSION = 'awards-v10'` (`CORE_ASSETS` 도 `?v=2.7`) · `exports/online-awards.zip` + `.sha256` 재생성.
 
 ### v2.6 변경 사항 (2026-12-30) — 채팅 50개 핑퐁(무한 재정렬) 근본 수정 + 전용 무료 Firebase 프로젝트 분리
 
@@ -138,7 +157,7 @@
 6. **🎤 사회자(MC) 지정 + `[🏆 상 건네기]`**
    - 방장이 `👥` 접속자 목록에서 **`🎤 MC 지정 / MC 해제`**(`keys.meta.mcUids` 동기화). 방장은 기본 MC이며, 이름표(Canvas `🎤MC` 골드 배지)와 접속자 목록에 `🎤 MC` 로 표시됩니다.
    - MC가 할 수 있는 것은 **`🏆 상 건네기`** 와 무대 보기의 **슬라이드 넘기기**뿐입니다. ⚙️ 관리(설정·초기화 등)는 MC에게 열리지 않으며(버튼 숨김 + `pushMeta` 호스트 전용 가드), 메타를 바꿔도 방에 반영되지 않습니다.
-   - `🏆 상 건네기`: 대상자(무대 전체 / 나 / 접속자) + 시상 부문(등록 부문 선택 또는 직접 입력) + 축하 한마디 → **대형 스크린 황금 발표 플래시 + 황금 컨페티 + 대상자 머리 위 🏆 배지 + 채팅 로그 🏆 축하 공지 + 토스트**가 실시간 동기화됩니다(`keys.fx.<uid>` kind `give` + `keys.chat` kind `award`).
+   - `🏆 상 건네기`: **대상자(체크박스 다중 선택 — v2.7 공동수상 · 무대 전체 / 나 / 접속자)** + 시상 부문(등록 부문 선택 또는 직접 입력) + 축하 한마디 → **대형 스크린 황금 발표 플래시 + 황금 컨페티 + 대상자 머리 위 🏆 배지 + 채팅 로그 🏆 축하 공지 + 토스트**가 실시간 동기화됩니다(`keys.fx.<uid>` kind `give` + `keys.chat` kind `award`). 2명 이상을 고르면 `🏆 공동수상` 배지와 함께 전원 이름이 표시되고 대상자 전원에게 트로피·컨페티·`award.mp3`가 적용됩니다.
 
 ### v2.1 변경 사항 (2026-12-30)
 
@@ -250,7 +269,7 @@ python3 -m http.server 8080
   - `meta`: 행사 정보 · 시상 부문 · 현재 발표 부문 · 웰컴 기프트(`allowGiftDownload`) · **무대 스크린(`screen`: kind/youtubeId/gsheetUrl/discordUrl/slides/slideIndex)** · **MC 명단(`mcUids`)** — 방장만(700ms 디바운스). `meta.screen.slideIndex` 는 방장·MC가 **부분 업데이트**로 동기화
   - `guestbook`: 축하 방명록 (400ms 디바운스, id 합집합 병합, 무깜빡임)
   - `chat` (v2.0 · **v2.6 수정**): 채팅 · 수상 소감 · 축하 공지 로그 — 최근 **50개**, 350ms 디바운스, **원격 배열 순서가 단일 기준**(v2.6 — `_at` 정렬 제거), 50개 밖으로 밀려난 메시지는 `evictedChatIds`(300 FIFO)로 차단, 원격에 없는 **내 메시지만** 최근 15초·창이 찬 상태에서 최대 2회 재전송(남의 메시지 재전송 0), 무깜빡임
-  - `fx.<uid>` (v2.0): **접속자별 자기 슬롯**에만 쓰는 이펙트 이벤트 — `award`(부문 발표) · `reaction`(감정표현) · `throw`(꽃/토마토) · `give`(MC 상 건네기). 새 이벤트 id가 들어오면 로컬 수신 즉시 실행(첫 스냅샷은 재생 안 함 → 시계 오차·동시 클릭 충돌 없음)
+  - `fx.<uid>` (v2.0 · **v2.7 공동수상**): **접속자별 자기 슬롯**에만 쓰는 이펙트 이벤트 — `award`(부문 발표) · `reaction`(감정표현) · `throw`(꽃/토마토) · `give`(MC 상 건네기, v2.7 `targetUids`·`targetNicks`·`joint` 배열 + 하위 호환 `targetUid`·`targetNick`). 새 이벤트 id가 들어오면 로컬 수신 즉시 실행(첫 스냅샷은 재생 안 함 → 시계 오차·동시 클릭 충돌 없음)
 - **안전장치**: 모든 요청 **15초 타임아웃** · 같은 값 쓰기 스킵 · **무료 일일 한도 초과(`resource-exhausted`) 시 친절 안내 + 로컬 모드 자동 폴백** · 권한 오류/오프라인/익명 로그인 실패/방 없음/정원 초과/잘못된 코드 등 한국어 안내 · 연결이 끊겨도 앱은 로컬 모드로 100% 계속 동작
 - 브라우저가 숨겨지거나 페이지를 떠나면 내 presence를 정리하고, 다시 보이면 즉시 재전송
 
@@ -297,7 +316,7 @@ exports/online-awards/
 ├── online.js             실시간 온라인 (awards/{roomCode} · Firestore · presence/meta/guestbook/chat/fx/slide)
 ├── firebase-config.js    v2.6 전용 무료 Firebase 프로젝트 online-awards-c49bb 공개 설정 (window.AWARDS_FIREBASE_CONFIG)
 ├── firestore.rules       v2.6 전용 보안 규칙 (online-awards-c49bb · awards/{roomCode} 단독 · awards 보안 조건은 기존과 100% 동일)
-├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3/award.mp3, cache awards-v9 · bgm.m4a 미가로채기)
+├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3/award.mp3, cache awards-v10 · bgm.m4a 미가로채기)
 ├── manifest.json         PWA 매니페스트
 ├── icon-192.png / icon-512.png / apple-touch-icon.png
 └── assets/
@@ -494,6 +513,7 @@ Playwright(Chromium headless) 실측 — 모든 스위트에서 페이지 콘솔
 
 ## 8. 범위 메모
 
+- **v2.7 (2026-12-30)**: 🏆 공동수상(다중 수상자 선택) — 상 건네기 체크박스 다중 선택(무대 전체 옵션 유지·1명은 기존 단독과 동일) · `targetUids`/`targetNicks`/`joint` + 하위 호환 `targetUid`/`targetNick` · `🏆 공동수상` 배지 + 수상자 전원 이름 자동 줄바꿈·축소(잘림 0) · 전원 트로피·컨페티·award.mp3 · `meta.result.winners` 배열 동기화(늦은 접속자·새로고침 복원). `?v=2.7` · `CACHE_VERSION='awards-v10'` · `VERSION='2.7'`. `firestore.rules`·`firebase-config.js` 무변경. 무료(0원)만 사용.
 - **v2.6 (2026-12-30)**: 💬 채팅 50개 핑퐁(무한 재정렬) 근본 수정 — 원격 순서 단일 기준(`_at` 정렬 제거) · `evictedChatIds`(300 FIFO)로 50개 밖 메시지 부활 차단 · 원격에 없는 **내 메시지만** 최대 2회(창이 찬 상태) 재전송 · 남의 메시지 재전송 0 · `renderChatPanel` 변경 시에만 갱신. 🔥 전용 무료 Firebase 프로젝트 **`online-awards-c49bb`** 로 분리(`firebase-config.js` 교체 · `firestore.rules` awards 단독 · 생카 무변경). `?v=2.6` · `CACHE_VERSION='awards-v9'` · `VERSION='2.6'`. 무료(0원)만 사용.
 - **v2.5 (2026-12-30)**: 8인 실전 전수점검에서 발견한 실제 버그 3건 최소 수정 — 동시 채팅 유실 복구(최근 15초 내 원격에 없는 내 메시지 재전송 → 합집합 수렴) · 다른 방의 옛 `screenSeq` 가 새 방 화면을 막던 재입장 게스트 버그 수정(방 코드 바뀐 게스트 화면 상태 초기화) · 감정표현 fx 말풍선이 빈 presence 스냅샷에 덮이던 문제 보호(2.5초). `?v=2.5` · `CACHE_VERSION='awards-v8'` · `VERSION='2.5'`. `firestore.rules`·`online.js`·`i18n.js`·`styles.css` 무변경. 무료(0원)만 사용.
 - **v2.4 (2026-12-30)**: 🏆 상 수령(상 건네기·수상) 효과음 = 실제 MP3(`assets/award.mp3` · 4.164s · 48kHz stereo · 115,420 B · 사용자 제공 원본 그대로 · 볼륨 0.70 · 드럼롤 재생 중이면 정지 후 재생 · 실패 시 합성 팡파르 폴백 · `awards-v1_sfx` 음소거 연동) · 📱 부사회자(지정 MC) 스크린 클릭 깜빡임 근본 수정(`meta.screenSeq` 단조 증가 순서 번호 · 낡은 스냅샷이 낙관적 화면 전환을 되돌리지 않음 · `firestore.rules` 무변경) · 🖥️ PC 다른 창 사용 중 캐릭터 유지(presence `away` 플래그 · `STALE_MS` 120초 · `away` 피어 10분 · 숨김 시 away 하트비트 1회 · `presenceSeen` 로컬 시계 오차 방어 유지). `?v=2.4` · `CACHE_VERSION='awards-v7'` · `VERSION='2.4'`. `firestore.rules` 무변경. 무료(0원)만 사용.
