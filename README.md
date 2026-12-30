@@ -353,6 +353,35 @@ Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×102
 
 ---
 
+## 11. 검증 결과 (v2.4 · 로컬 + 라이브)
+
+Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×1024 · 1280×800)에서 페이지 콘솔 error/warning/pageerror/4xx/5xx 0건**(외부 임베드 요청은 테스트에서 스텁 처리).
+
+| 스위트 | 내용 | 결과 |
+|---|---|---|
+| v2.4 신규 (`test_v24_features.py`) | **A. 수상 효과음 award.mp3 ×390·768·1280**(15×3) — version 2.4 · `?v=2.4` 5태그 · `sw.js` `awards-v7`·`?v=2.4`·award.mp3+drumroll.mp3 pre-cache·bgm.m4a 미포함 · `<audio id="awardAudio" src="./assets/award.mp3" preload="none" playsinline>` · `assets/award.mp3` HTTP 200 · **115,420 B** · volume 0.70 · 상 건네기 → `calls.give+1`·`award.plays=1`·not paused·4.164s·합성 voice 0 · `awardAudio.play()` 호출·HTTP 200 · **드럼롤 재생 중 수상 → 드럼롤 paused + currentTime=0 후 award.mp3 재생** · **연속 수상 → currentTime=0 재시작** · 🔇 음소거 → 즉시 정지·호출/재생 0 → 해제 후 재생 · **A-2 NotAllowedError**(4) → `blocked=1·fallbacks=1·plays=0·calls.give=1`·합성 팡파르 voice 활성·콘솔 0 → 해제 후 실제 MP3 재생 · **A-3 NotSupportedError**(3) → `unavailable·errors=1`·합성 폴백 → 다음 수상은 바로 합성 · **B. 부사회자 스크린 깜빡임 2인 모킹**(20)** — PC 1280×800 호스트 ↔ 모바일 390×844 지원 MC(초대 링크 입장·기기 시계 −120초) · MC 스크린 5연속 클릭 → 모바일 화면 순서 **0→1→2→3→0 정확히 전진(역전 0)** · 호스트 화면 0→1→2→3→0 · `screenSeq` 동일 · **빠른 버스트 3클릭/120ms → 0→1→2→3(역전 0)·호스트 수렴** · 호스트 2클릭 → 모바일 3→0→1 · MC 상 건네기 → 양측 결과 고정·다음 클릭에 결과로 되돌아감 0회 · MC 🔄 기본 스크린 → 양측 main·`screenSeq` 동일·이후 클릭 0→1 · **C. PC 백그라운드 캐릭터 유지**(11)** — `staleMs=120000`·`awayStaleMs=600000` · hidden 시 **away:true 하트비트 정확히 1회**(타이머 전부 정지) · 모바일 `peers[0].away=true` 유지 · **62초 경과(기존 STALE_MS 25초 초과)에도 PC 피어·캔버스 계속 표시**(사라짐 0) · 동결 중 presence 쓰기 추가 0 · 복귀 시 away=false · `leaveRoom()` 즉시 삭제(문서 키 제거) · 콘솔 0 | **83 PASS / 0 FAIL** |
+| v2.3 코어 회귀 ×3뷰포트 (`test_core_v24.py`) | 390·768·1280 — v2.0~v2.3 전체 기능 회귀(로열 골드 단일 테마·로비 🎵 BGM·조이스틱·감정표현·던지기·채팅·관리 5탭·무대 스크린 5종·드링크·기프트·방명록·티켓·포토월·상 건네기·저장 방지·가로 넘침 0) | **271 PASS / 0 FAIL** |
+| 견고성 (`test_robust_v24.py`) | localStorage 차단·indexedDB 없음·모든 모달/패널 390 뷰포트 내부·SW 캐시 `online-awards-awards-v7` `?v=2.4`·오프라인 새로고침·오프라인 반응 | **38 PASS / 0 FAIL** |
+| 온라인 2인 회귀 (`test_online_v24.py`) | PC 1280×800 호스트 ↔ 모바일 390×844 게스트(기기 시계 −120초 · Firebase 모킹) — v2.0~v2.3 온라인 기능 전체 회귀(MC 지정/해제·상 건네기·슬라이드 동기화·한도 초과 폴백 등) | **90 PASS / 0 FAIL** |
+| **라이브 (GitHub Pages)** (`live_verify_v24.py`) | 390·768·1280 — HTTP 200·`version 2.4`·`?v=2.4` 5태그·로드 리소스 전부 `?v=2.4`·라이브 `assets/award.mp3` 200(115,420 B)·`bgm.m4a` 200(3,558,037 B)·`drumroll.mp3` 200(144,220 B)·`sw.js` `awards-v7`·SW 캐시 `online-awards-awards-v7` 만 존재(`?v=2.4` 에셋·award.mp3·drumroll.mp3 캐시·bgm.m4a 미캐시)·로비 회귀(테마 UI 없음·royal·🎵 BGM 버튼·Soon's BGM 크레딧)·`#awardAudio` 엘리먼트·**라이브 상 건네기 → award.mp3 실제 재생(4.164s·vol 0.70·calls.give+1·합성 voice 0)**·라이브 드럼롤 중 수상 → 드럼롤 정지 후 재생·🔇 무음→해제 재생·콘솔 0 | **54 PASS / 0 FAIL** |
+
+**v2.4 합계: 로컬 482 PASS / 0 FAIL + 라이브 54 PASS / 0 FAIL.**
+
+스크린샷(`downloads/online-awards-v2-4-shots/`): `v2.4_award_give_390.png`(로컬 상 건네기 순간) · `v2.4_live_map_390.png`(라이브 맵).
+
+### 부사회자 스크린 깜빡임 재현·수정 증거 (`tmp/awards-v24/repro_mc_flicker.py`)
+
+같은 모의 브로커에서 수정 전 코드로 재현한 결과(모바일 390×844 MC · 클릭 간격 800ms):
+
+| 상황 | 수정 전 (v2.3) | 수정 후 (v2.4) |
+|---|---|---|
+| MC가 스크린 4번 클릭 | 모바일 화면 `0 → 1 → 0 → 1 → 2 → 1` (**이전↔다음 2회 역전**) · 두 번째 클릭에서 호스트는 1인데 모바일은 0으로 되돌아감 | `0 → 1 → 2 → 3` (**역전 0**) · 호스트와 동일 |
+| 클릭 후 `cursor` | 낡은 스냅샷이 `cursor`까지 되돌려 다음 클릭이 같은 부문 반복 | 로컬 커서 유지 → 매 클릭 +1 |
+
+원인: 부사회자(비주최자)의 전환이 `keys.fx.<uid>` → 방장 → `keys.meta`(700ms 디바운스) 되돌림으로 전달되는 동안, **이미 지나간 전환의 `keys.meta` 스냅샷이 게스트에게 늦게 도착해 `applyRemoteMeta` 가 그대로 덮어씀**(모바일 지연 + 기기 시계 차이로 `announce.ts` 가 달라 dedupe 실패). 수정: `meta.screenSeq` 단조 증가 순서 번호 + 게스트의 낡은 스냅샷 화면 되돌림 금지.
+
+---
+
 ### 버그 재현 증거 (v1.1 · `repro_v11.py`)
 
 같은 모의 브로커에서 **v1.1(직전 커밋) 소스**로 재현한 결과:
@@ -366,6 +395,7 @@ Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×102
 
 ## 8. 범위 메모
 
+- **v2.4 (2026-12-30)**: 🏆 상 수령(상 건네기·수상) 효과음 = 실제 MP3(`assets/award.mp3` · 4.164s · 48kHz stereo · 115,420 B · 사용자 제공 원본 그대로 · 볼륨 0.70 · 드럼롤 재생 중이면 정지 후 재생 · 실패 시 합성 팡파르 폴백 · `awards-v1_sfx` 음소거 연동) · 📱 부사회자(지정 MC) 스크린 클릭 깜빡임 근본 수정(`meta.screenSeq` 단조 증가 순서 번호 · 낡은 스냅샷이 낙관적 화면 전환을 되돌리지 않음 · `firestore.rules` 무변경) · 🖥️ PC 다른 창 사용 중 캐릭터 유지(presence `away` 플래그 · `STALE_MS` 120초 · `away` 피어 10분 · 숨김 시 away 하트비트 1회 · `presenceSeen` 로컬 시계 오차 방어 유지). `?v=2.4` · `CACHE_VERSION='awards-v7'` · `VERSION='2.4'`. `firestore.rules` 무변경. 무료(0원)만 사용.
 - **v2.3 (2026-12-30)**: 기본(로열 골드 · 레드·골드) 테마 단일 고정 — `🎨` 테마 버튼·테마 선택 UI 제거, 예전 저장값·외부 값 무시, 타 테마 CSS/i18n 정리 · 로비(첫 화면) 진입 즉시 내장 BGM 재생 시도(자동재생 허용 시 바로 · `NotAllowedError` 차단 시 콘솔 0으로 대기 → 로비 `🎵 BGM` 버튼/화면/`입장` 버튼 첫 터치 1번에 재생) · 로비 `🎵 BGM` 제어 버튼(ON/OFF + 재생 중 표시 · 맵 HUD `🎵` 과 `awards_v1_bgm` 공유 · 기기별 독립). `?v=2.3` · `CACHE_VERSION='awards-v6'` · `VERSION='2.3'`. `firestore.rules` 무변경. 무료(0원)만 사용.
 - **v2.2 (2026-12-30)**: 내장 BGM(`assets/bgm.m4a` · 반복재생 · 🎵 토글 · YouTube 연동 pause/복귀 · 출처 표기) · 🥁 두구두구 실제 드럼롤 MP3(`assets/drumroll.mp3` · 실패 시 합성 폴백) · 기본 스크린 = 행사 정보 메인 화면(`meta.screenMode` · 온라인 동기화 · 상 이름·후보·수상자 미표시) · 유튜브 미니 플레이어 생카 스타일 개편(큰 16:9 iframe + 1줄 컨트롤 바 · 접기 가시 pip). `?v=2.2` · `CACHE_VERSION='awards-v5'` · `VERSION='2.2'`. `firestore.rules` 무변경(`meta.screenMode` 는 기존 `keys.meta` 안). 무료(0원)만 사용.
 - **v2.1 (2026-12-30)**: Web Audio 합성 효과음 13종 + 🔊/🔇 토글 · 수상 결과 스크린 고정 · 두구두구 발표(후보·순서 변경) · 🎛️ 스크린 조작 패널 · 무대 보기 플로팅 감정표현 배지 · YouTube 하단 잘림 수정 + 🎬 영상 창/↗ 유튜브에서 열기 + 미니 BGM 바 · 연단 뒤 통로 Y-sort · 드링크 0% 컵 제거 · 수상 소감 버튼 제거 · '게스트' 닉네임 깜빡임 수정. `?v=2.1` · `CACHE_VERSION='awards-v4'` · `VERSION='2.1'`.
