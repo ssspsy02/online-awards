@@ -474,8 +474,9 @@ Playwright(Chromium headless) 실측 — 모든 스위트에서 페이지 콘솔
 | **시각·레이아웃·입력 엣지 ×3뷰포트** (`test_local_edges.py`) | HUD 7버튼 · 조이스틱 · 8감정표현+배지 · 연타 쿨타임 · 드링크 0% 컵 제거 · 연단 Y-sort · HTML 태그 채팅 · 미니 플레이어+모달 9종 · 빈 부문/특수문자 행사명 · 콘솔 0 | **99 PASS / 0 FAIL** |
 | **견고성 추가** (`test_robust_extra.py`) | localStorage 예외 차단 · 깨진/타입불일치 JSON 부팅 · SW `awards-v9` 캐시·오프라인 재로드 · 잘못된 `?room/?awards/?cafe=` · 온라인 모달 코드 정규화/없는 방 안내 · 콘솔 0 | **27 PASS / 0 FAIL** |
 | v2.5 회귀 4종 (버전 문자열만 v2.6으로 갱신해 재실행) | `test_core_v25.py` 271 PASS · `test_robust_v25.py` 38 PASS · `test_online_v25.py` 90 PASS · `test_v25_features.py` 83 PASS | **482 PASS / 0 FAIL** |
+| **라이브 (GitHub Pages)** (`live_verify_v26.py`) — 390·768·1280 | HTTP 200 · `window.Awards.version == 2.6` · `?v=2.6` 5태그·로드 리소스 전부 `?v=2.6` · `sw.js` `CACHE_VERSION='awards-v9'` · SW 캐시 `online-awards-awards-v9` 만 존재(`?v=2.6` 에셋·award.mp3·drumroll.mp3 캐시 · bgm.m4a 미캐시) · **라이브 `firebase-config.js`·`AWARDS_FIREBASE_CONFIG.projectId == online-awards-c49bb` (기존 saengka-online 프로젝트 값 0건)** · 로비(테마 UI 없음·royal·🎵 BGM·Soon's BGM 크레딧) · `#awardAudio` · 상 건네기 → award.mp3 재생(4.164s·0.70·합성 voice 0) · 드럼롤 중 수상 → 드럼롤 정지 후 재생 · 🔇 무음→해제 재생 · 콘솔 0 | **60 PASS / 0 FAIL** |
 
-**v2.6 로컬 합계: 771 PASS / 0 FAIL.**
+**v2.6 합계: 로컬 771 PASS / 0 FAIL + 라이브 60 PASS / 0 FAIL.** (라이브 파일 8종 로컬=라이브 SHA-256 동일 · GitHub Pages 빌드 `built`)
 
 #### 채팅 50개 핑퐁 재현 → 수정 증거 (`tmp/awards-v26-qa/test_chat50_pingpong.py`, 8명 · 64건 동시 전송 후 정착)
 
