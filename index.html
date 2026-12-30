@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>온라인 시상식 무대 · ONLINE AWARDS</title>
-  <meta name="description" content="온라인 시상식 무대 v2.3 — 레드카펫 입장, 시상식 무대와 관객석, 가상 조이스틱, 무대 보기(YouTube·PPT·Discord), 채팅·감정표현·꽃/토마토 던지기, MC 상 건네기, Web Audio 합성 효과음(🔊/🔇), 로비부터 흐르는 내장 배경음악(🎵 BGM 반복재생)·기본 테마 단일 고정까지 함께 즐기는 도트 시상식 웹앱">
+  <meta name="description" content="온라인 시상식 무대 v2.4 — 레드카펫 입장, 시상식 무대와 관객석, 가상 조이스틱, 무대 보기(YouTube·PPT·Discord), 채팅·감정표현·꽃/토마토 던지기, MC 상 건네기, 🔊/🔇 효과음(상 수령 효과음 MP3·두구두구 드럼롤 MP3·Web Audio 합성), 로비부터 흐르는 내장 배경음악(🎵 BGM 반복재생)·기본 테마 단일 고정까지 함께 즐기는 도트 시상식 웹앱">
   <meta name="theme-color" content="#141026">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,12 +13,12 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-  <!-- v2.3 · 버전 쿼리(?v=2.3)로 HTML·JS·CSS 버전 엇갈림 방지 -->
-  <link rel="stylesheet" href="./styles.css?v=2.3">
-  <script src="./firebase-config.js?v=2.3" defer></script>
-  <script src="./i18n.js?v=2.3" defer></script>
-  <script src="./online.js?v=2.3" defer></script>
-  <script src="./app.js?v=2.3" defer></script>
+  <!-- v2.4 · 버전 쿼리(?v=2.4)로 HTML·JS·CSS 버전 엇갈림 방지 -->
+  <link rel="stylesheet" href="./styles.css?v=2.4">
+  <script src="./firebase-config.js?v=2.4" defer></script>
+  <script src="./i18n.js?v=2.4" defer></script>
+  <script src="./online.js?v=2.4" defer></script>
+  <script src="./app.js?v=2.4" defer></script>
 </head>
 <body class="awards-protect">
 
@@ -190,6 +190,8 @@
   <audio id="bgmAudio" src="./assets/bgm.m4a" loop preload="none" playsinline></audio>
   <!-- v2.2 — 🥁 두구두구 발표용 실제 드럼롤 SFX (사용자 제공 MP3 · 5.95초 · 141KB · 실패 시 합성 드럼롤로 폴백) -->
   <audio id="drumAudio" src="./assets/drumroll.mp3" preload="none" playsinline></audio>
+  <!-- v2.4 — 🏆 상 수령(상 건네기) 효과음 (사용자 제공 MP3 · 4.164초 · 113KB · 실패 시 합성 팡파르로 폴백) -->
+  <audio id="awardAudio" src="./assets/award.mp3" preload="none" playsinline></audio>
 
   <noscript>
     <p class="noscript">이 시상식은 JavaScript가 필요합니다. 브라우저에서 JavaScript를 켜 주세요.</p>

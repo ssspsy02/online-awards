@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v2.3 — app.js
+   🏆 온라인 시상식 무대 v2.4 — app.js
    · 로비(아치·레드카펫·전구) → 시상식 무대 & 관객석 탑다운 도트 맵
    · 무대(커튼·대형 스크린·스포트라이트·연단·트로피) · 레드카펫 · 관객석 16석
    · 웰컴 드링크 바 · 웰컴 기프트 데스크 · 포토월 · 축하 방명록 · VIP 초대권
@@ -17,6 +17,10 @@
    · v2.3: 테마는 기본(로열 골드 · 레드·골드) 단일 고정 — 다른 테마 UI/저장값 무시
      · 로비(첫 화면) 진입 즉시 내장 BGM 재생 시도(자동재생 허용 시 바로 · 차단 시 0에러로 대기 → 첫 터치 1번에 재생)
      · 로비 🎵 BGM 제어 버튼(ON/OFF + 재생 중 표시) — 맵 HUD 🎵 과 awards_v1_bgm 상태 공유 · 기기별 독립
+   · v2.4: 🏆 상 수령(상 건네기·수상) 효과음 = 실제 MP3(assets/award.mp3 · 4.164초 · 113KB) 우선 → 실패 시 합성 팡파르 폴백
+     · 드럼롤 재생 중 수상 시 드럼롤 정지 후 재생 · 🔊/🔇 SFX 토글 연동 · 연속 수상 시 currentTime=0 재시작
+     · 부사회자(지정 MC) 스크린 클릭 시 이전↔다음 깜빡임 수정: 화면 전환 순서 번호(meta.screenSeq)로
+       낡은 스냅샷이 낙관적 전환을 되돌리지 않게 함
    · 실시간 온라인(online.js · awards/{roomCode}) 훅 연결
    · 모든 배경·무대·커튼·의자·소품·UI는 Canvas/CSS 코드로 직접 그림 (AI 이미지 0)
    ════════════════════════════════════════════════════════════════════════ */
@@ -25,7 +29,7 @@
 
   /* ────────────────────────────── 기본 상수 ────────────────────────────── */
   var W = 960, H = 1280;
-  var VERSION = '2.3';
+  var VERSION = '2.4';
   var LS = {
     meta: 'awards_v1_meta',
     profile: 'awards_v1_profile',
@@ -595,12 +599,18 @@
     return a;
   }
   function drumAudioStop() {
-    try { if (drumAudio.el && !drumAudio.el.paused) drumAudio.el.pause(); } catch (e) {}
+    try {
+      if (drumAudio.el) {
+        if (!drumAudio.el.paused) drumAudio.el.pause();
+        try { drumAudio.el.currentTime = 0; } catch (e0) {}   /* v2.4 — 정지 후 처음부터 다시 울리도록 리셋 */
+      }
+    } catch (e) {}
   }
   function drumAudioTryPlay() {
     if (drumAudio.unavailable) return false;
     var a = drumAudioEl();
     if (!a) return false;
+    awardAudioStop();                      /* v2.4 — 수상 효과음이 울리는 중이면 먼저 정지(겹침 방지) */
     try { a.volume = DRUM_VOLUME; a.currentTime = 0; } catch (e0) { try { a.volume = DRUM_VOLUME; } catch (e0b) {} }
     var p;
     try { p = a.play(); } catch (e1) {
@@ -675,6 +685,12 @@
       if (now - (sfx.lastKind[kind] || -1e9) < SFX_REMOTE_KIND_MS) return sfxSkip();
     }
     if (sfx.voices >= SFX_MAX_VOICES) return sfxSkip();
+    /* v2.4 — 🏆 상 건네기(수상·수령) 효과음: 실제 수상 MP3 우선(실패/차단 시 아래에서 합성 팡파르로 폴백) */
+    if ((kind === 'give' || kind === 'award') && awardAudioTryPlay(kind, remote)) {
+      sfx.lastAny = now; sfx.lastKind[kind] = now; sfx.lastPlayed = kind;
+      sfx.calls[kind] = (sfx.calls[kind] || 0) + 1;
+      return true;
+    }
     /* v2.2 — 🥁 두구두구 발표는 실제 드럼롤 MP3 우선(실패/차단 시 아래에서 합성 드럼롤로 폴백) */
     if (kind === 'announce' && drumAudioTryPlay()) {
       sfx.lastAny = now; sfx.lastKind[kind] = now; sfx.lastPlayed = kind;
@@ -696,7 +712,7 @@
     sfx.on = !!on;
     lsSet(LS.sfx, sfx.on);
     if (sfx.on) sfxUnlock();
-    else drumAudioStop();                 /* v2.2 — 🔇 로 끄면 재생 중인 드럼롤 MP3 도 즉시 정지 */
+    else { drumAudioStop(); awardAudioStop(); }   /* v2.2 — 🔇 로 끄면 재생 중인 드럼롤·수상 MP3 도 즉시 정지 */
     if (sfx.master) {
       try { sfx.master.gain.value = sfx.on ? SFX_MASTER_GAIN : 0; } catch (e) {}
     }
@@ -717,6 +733,79 @@
       duration: (a && isFinite(a.duration)) ? Math.round(a.duration * 1000) / 1000 : null
     };
   }
+  /* v2.4 — 🏆 상 수령(상 건네기·수상) 효과음: 사용자가 제공한 실제 효과음 MP3(assets/award.mp3 · 4.164초 · 113KB)
+     · 🔊/🔇 SFX 토글(awards_v1_sfx) ON 일 때만 · 재생 전 currentTime=0 리셋 · 볼륨 0.70
+     · 두구두구 드럼롤이 아직 울리는 중이면 먼저 정지(pause + currentTime=0) 후 깔끔하게 재생
+     · 재생 실패/차단(NotAllowedError·미지원·파일 오류) 시 콘솔 에러 0건으로 기존 합성 팡파르로 조용히 폴백 */
+  var AWARD_VOLUME = 0.7;
+  var awardAudio = { el: null, unavailable: false, pending: false, plays: 0, fallbacks: 0, blocked: 0, errors: 0, lastError: '' };
+  function awardAudioEl() {
+    if (awardAudio.el) return awardAudio.el;
+    if (awardAudio.unavailable) return null;
+    var a = dom.awardAudio || $('awardAudio');
+    if (!a) { awardAudio.unavailable = true; return null; }
+    awardAudio.el = a;
+    try {
+      a.volume = AWARD_VOLUME;
+      a.addEventListener('error', function () {
+        awardAudio.unavailable = true; awardAudio.errors++;
+        awardAudio.lastError = 'media-error';
+      });
+    } catch (e) {}
+    return a;
+  }
+  function awardAudioStop() {
+    try {
+      if (awardAudio.el) {
+        if (!awardAudio.el.paused) awardAudio.el.pause();
+        try { awardAudio.el.currentTime = 0; } catch (e0) {}
+      }
+    } catch (e) {}
+  }
+  function awardAudioTryPlay(kind, remote) {
+    if (awardAudio.unavailable) return false;
+    var a = awardAudioEl();
+    if (!a) return false;
+    drumAudioStop();                       /* v2.4 — 두구두구 드럼롤이 아직 재생 중이면 먼저 정지(pause + currentTime=0) */
+    try { a.volume = AWARD_VOLUME; a.currentTime = 0; } catch (e0) { try { a.volume = AWARD_VOLUME; } catch (e0b) {} }
+    var p;
+    try { p = a.play(); } catch (e1) {
+      awardAudio.unavailable = true; awardAudio.errors++;
+      awardAudio.lastError = String((e1 && e1.message) || e1);
+      return false;
+    }
+    if (p && typeof p.then === 'function') {
+      awardAudio.pending = true;
+      p.then(function () {
+        awardAudio.pending = false; awardAudio.plays++; awardAudio.lastError = '';
+      }).catch(function (err) {
+        awardAudio.pending = false;
+        var name = (err && err.name) || '';
+        if (name === 'AbortError') return;              /* pause()/재시작으로 중단된 재생 시도 — 정상 */
+        if (name === 'NotAllowedError') awardAudio.blocked++;
+        else { awardAudio.unavailable = true; awardAudio.errors++; }
+        awardAudio.lastError = name || String(err || '');
+        awardAudio.fallbacks++;
+        sfxPlaySynth(kind, remote, false);              /* 합성 팡파르로 조용히 폴백 (호출 카운트는 이미 1) */
+      });
+    } else {
+      awardAudio.plays++;
+    }
+    return true;
+  }
+  function awardAudioState() {
+    var a = awardAudio.el || awardAudioEl() || null;
+    return {
+      unavailable: awardAudio.unavailable, pending: awardAudio.pending, plays: awardAudio.plays,
+      fallbacks: awardAudio.fallbacks, blocked: awardAudio.blocked, errors: awardAudio.errors, lastError: awardAudio.lastError,
+      volume: a ? Math.round(a.volume * 100) / 100 : null,
+      src: a ? (a.getAttribute('src') || '') : '',
+      currentSrc: a ? (a.currentSrc || '') : '',
+      paused: a ? !!a.paused : null,
+      currentTime: a ? Math.round(a.currentTime * 1000) / 1000 : 0,
+      duration: (a && isFinite(a.duration)) ? Math.round(a.duration * 1000) / 1000 : null
+    };
+  }
   function sfxState() {
     var calls = {}, attempts = {};
     Object.keys(sfx.calls).forEach(function (k) { calls[k] = sfx.calls[k]; });
@@ -725,6 +814,7 @@
       on: sfx.on, unlocked: sfx.unlocked, unavailable: sfx.unavailable,
       ctxState: sfx.ctx ? sfx.ctx.state : 'none',
       drum: drumAudioState(),
+      award: awardAudioState(),
       voices: sfx.voices, calls: calls, attempts: attempts,
       skipped: sfx.skipped, errors: sfx.errors, lastError: sfx.lastError, lastPlayed: sfx.lastPlayed,
       masterGain: sfx.master ? sfx.master.gain.value : null,
@@ -739,6 +829,7 @@
       date: '2026.12.29',
       screenLine: '',
       screenMode: 'main',
+      screenSeq: 0,
       currentAward: 0,
       awards: [
         { id: 'a1', name: '올해의 주인공 상', winner: '우리 모두', comment: '함께라서 빛났던 한 해였어요!', candidates: [] },
@@ -792,6 +883,7 @@
       date: String(raw.date == null ? def.date : raw.date).slice(0, 40),
       screenLine: String(raw.screenLine == null ? '' : raw.screenLine).slice(0, 80),
       screenMode: 'main',
+      screenSeq: Math.max(0, Math.round(Number(raw.screenSeq) || 0)),   /* v2.4 — 화면 전환 단조 증가 순서 번호 */
       currentAward: typeof raw.currentAward === 'number' ? raw.currentAward : 0,
       awards: awards,
       gift: {
@@ -1008,6 +1100,20 @@
       var localSlides = meta.screen.slides.filter(function (s) { return typeof s === 'string' && s.indexOf('data:image/') === 0; });
       idbSet('slides', localSlides).catch(function () {});
     }
+  }
+  /* v2.4 — 화면 전환 순서 번호(screenSeq, 단조 증가)
+     · 부사회자(지정 MC)가 스크린을 넘기면 로컬에서 먼저 넘기고(낙관적) fx 로 방장에게 알린다.
+     · 방장이 keys.meta 로 되돌려 보내는 스냅샷 중 '이미 지나간 전환(더 낮은 screenSeq)'이
+       늦게 도착해 화면을 이전 부문으로 되돌리는 깜빡임을 막는 기준.
+     · 스크린이 바뀌는 모든 전환(announce · give · resetScreen)이 이 번호를 올린다. */
+  function bumpScreenSeq() {
+    meta.screenSeq = (Number(meta.screenSeq) || 0) + 1;
+    return meta.screenSeq;
+  }
+  function adoptScreenSeq(seq) {
+    var n = Number(seq);
+    if (!isFinite(n) || n <= 0) return;
+    if (Math.round(n) > (Number(meta.screenSeq) || 0)) meta.screenSeq = Math.round(n);
   }
   /* 사용자 편집 저장 → 로컬 + (방장이면) 온라인 동기화 + UI 갱신 */
   function commitMeta(opts) {
@@ -1275,6 +1381,7 @@
       id: 'fx-' + now + '-' + uidShort(), kind: 'announce', awardIndex: idx,
       name: a.name || '', candidates: (a.candidates || []).slice(0, 12), ts: now
     };
+    fx.seq = bumpScreenSeq();                /* v2.4 — 화면 전환 순서 번호 (낙관적 전환 보호) */
     meta.currentAward = idx;
     meta.cursor = idx;
     meta.screenMode = 'award';               /* v2.2 — 화면 모드: 부문 발표 중 (행사 정보 메인 화면에서 벗어남) */
@@ -1298,12 +1405,19 @@
     var idx = clamp(Number(fx.awardIndex) || 0, 0, Math.max(0, meta.awards.length - 1));
     var name = fx.name != null ? String(fx.name) : ((meta.awards[idx] && meta.awards[idx].name) || '');
     var cands = Array.isArray(fx.candidates) ? parseCandidates(fx.candidates) : parseCandidates((meta.awards[idx] && meta.awards[idx].candidates) || []);
+    /* v2.4 — 원격(부사회자 MC의 클릭) 발표: 전환 순서 번호를 따라가고, announce.ts 는 보낸 사람의 ts 를 유지
+       (방장이 keys.meta 로 되돌릴 때 같은 내용이면 불필요한 덮어쓰기가 생기지 않게) */
+    var ind = now;
+    if (remote) {
+      adoptScreenSeq(fx.seq);
+      if (Number(fx.ts) > 0) ind = Number(fx.ts);
+    }
     meta.currentAward = idx;
     meta.cursor = idx;
     meta.screenMode = 'award';               /* v2.2 — 부문 발표 화면 */
     meta.result = null;
     screenFlash = null;                      /* 두구두구 발표는 남아 있는 수상 플래시를 즉시 대체 */
-    meta.announce = { index: idx, name: name, candidates: cands.slice(0, 12), ts: now };
+    meta.announce = { index: idx, name: name, candidates: cands.slice(0, 12), ts: ind };
     persistMeta();
     updateAllMetaUI();
     if (stageViewOpen) refreshStageView();
@@ -1414,7 +1528,10 @@
     };
     meta.announce = null;                    /* 상 건네기 결과가 두구두구 발표 화면을 대체 */
   }
-  function applyScreenResetLocal() {
+  /* seq 를 넘기면 그 번호를 그대로 따른다(원격 fx 를 받은 경우 — 방장이 또 +1 해서
+     부사회자 다음 클릭 번호와 겹치는 일 방지). 안 넘기면 새 전환으로 보고 +1. */
+  function applyScreenResetLocal(seq) {
+    if (seq != null) adoptScreenSeq(seq); else bumpScreenSeq();   /* v2.4 — 기본 스크린 복귀도 화면 전환 */
     meta.screenMode = 'main';                /* v2.2 — 🔄 기본 스크린 = 행사 정보 메인 화면으로 복귀 */
     meta.result = null;
     meta.announce = null;
@@ -1431,13 +1548,14 @@
   function resetScreen(opts) {
     if (!amIMc()) { showToast(t('give.noPerm')); return false; }
     opts = opts || {};
-    applyScreenResetLocal();
+    var seq = bumpScreenSeq();               /* v2.4 — 화면 전환 순서 번호 +1 (로컬·원격 공통 기준) */
+    applyScreenResetLocal(seq);
     if (isHostOnline()) {
       commitMeta({ silentAdmin: true });              /* 방장: keys.meta 갱신 → 전원 동기화 */
     }
     /* 방장·지정 MC 모두 fx 로 알림: 접속자들의 남은 수상 플래시·배너도 즉시 지운다 */
     if (window.AwardsOnline && window.AwardsOnline.isConnected && window.AwardsOnline.isConnected()) {
-      pushMyFx({ id: 'fx-' + Date.now() + '-' + uidShort(), kind: 'resetScreen', ts: Date.now() });
+      pushMyFx({ id: 'fx-' + Date.now() + '-' + uidShort(), kind: 'resetScreen', seq: seq, ts: Date.now() });
     }
     if (!opts.silent) showToast(t('screen.resetDone'), 2200);
     return true;
@@ -1720,6 +1838,7 @@
     var idn = myChatIdentity();
     var now = Date.now();
     var fx = { id: 'fx-' + now + '-' + uidShort(), kind: 'give', targetUid: targetUid, targetNick: targetNick, award: award, message: message, by: idn.uid, byNick: idn.nick, ts: now };
+    fx.seq = bumpScreenSeq();                /* v2.4 — 화면 전환 순서 번호 (낙관적 전환 보호) */
     var notice = {
       id: 'a-' + now.toString(36) + '-' + uidShort(), kind: 'award', uid: idn.uid, nick: idn.nick, avatar: idn.avatar,
       text: '🏆 ' + award + ' — ' + targetNick + (message ? ': ' + message : ''), ts: now, _at: now
@@ -1732,6 +1851,7 @@
   function playGiveFx(fx, remote) {
     var now = Date.now();
     var winner = fx.targetNick || t('give.stageTarget');
+    if (remote) adoptScreenSeq(fx.seq);      /* v2.4 — 원격 수여의 화면 전환 순서 번호 */
     if (fx.targetUid) rememberNick(fx.targetUid, fx.targetNick);
     screenFlash = { kind: 'give', award: fx.award || '', winner: winner, message: fx.message || '', until: now + 9000 };
     spawnConfetti(480, 250, 150, true);
@@ -5505,7 +5625,7 @@
         if (old.bubble !== (p.bubble || '') || old.bubbleAt !== (p.bubbleAt || 0)) {
           old.bubbleRecvAt = Date.now();
         }
-        old.bubble = p.bubble || ''; old.bubbleAt = p.bubbleAt || 0; old.ts = p.ts;
+        old.bubble = p.bubble || ''; old.bubbleAt = p.bubbleAt || 0; old.ts = p.ts; old.away = !!p.away;
         if (old.seat) { var st = seatById(old.seat); if (st) { old.x = st.sx; old.y = st.sy; } }
         next.push(old);
       } else {
@@ -5516,7 +5636,7 @@
           dir: p.dir || 'down', payloadDir: p.dir || 'down',
           seat: p.seat || '', drink: normPeerDrink(p.drink),
           bubble: p.bubble || '', bubbleAt: p.bubbleAt || 0, bubbleRecvAt: p.bubble ? Date.now() : 0,
-          bounceAt: 0, ts: p.ts,
+          away: !!p.away, bounceAt: 0, ts: p.ts,
           moving: false, walk: 0, sway: 0
         });
       }
@@ -5526,6 +5646,22 @@
   function applyRemoteMeta(remote) {
     try {
       var nm = normalizeMeta(remote);
+      /* v2.4 — 화면 전환 순서 가드 (부사회자 스크린 깜빡임 근본 수정)
+         · 방장이 keys.meta 로 되돌려 보내는 스냅샷 중 내가 이미 넘긴 화면보다 순서 번호(screenSeq)가
+           낮은 것은 '지나간 옛 화면' → 그 스냅샷으로 화면 상태(발표 부문·수상 결과·커서·모드)를
+           되돌리지 않는다. (행사 정보·부문 목록·스크린 설정 등 나머지는 그대로 반영) */
+      var curSeq = Number(meta.screenSeq) || 0;
+      var remSeq = Number(nm.screenSeq) || 0;
+      if (remSeq < curSeq) {
+        nm.screenSeq = curSeq;
+        nm.screenMode = meta.screenMode;
+        nm.announce = meta.announce ? { index: meta.announce.index, name: meta.announce.name, candidates: (meta.announce.candidates || []).slice(), ts: meta.announce.ts } : null;
+        nm.result = meta.result ? { kind: meta.result.kind, award: meta.result.award, winner: meta.result.winner, message: meta.result.message, ts: meta.result.ts } : null;
+        nm.cursor = meta.cursor;
+        nm.currentAward = meta.currentAward;
+        if (meta.screen && nm.screen) nm.screen.slideIndex = meta.screen.slideIndex;
+        nm.screenMode = (nm.result || nm.announce) ? 'award' : nm.screenMode;
+      }
       var sig = JSON.stringify(nm);
       if (sig === JSON.stringify(meta)) return;
       meta = nm;
@@ -5592,7 +5728,7 @@
       applyAnnounceFx(fx, true);
     } else if (kind === 'resetScreen') {
       /* v2.1 — 지정 MC가 누른 🔄 기본 스크린: 접속자 모두 즉시 기본 화면으로, 방장은 keys.meta 갱신 */
-      applyScreenResetLocal();
+      applyScreenResetLocal(fx.seq != null ? Number(fx.seq) : null);   /* v2.4 — 전환 순서 번호는 보낸 사람 값을 그대로 따른다 */
       if (isHostOnline() && onlineStatus.joined) commitMeta({ silentAdmin: true });
       showToast(t('screen.resetRemote'), 2200);
     }
@@ -5671,6 +5807,7 @@
     dom.bgmIcon = $('bgmIcon');
     dom.bgmAudio = $('bgmAudio');
     dom.drumAudio = $('drumAudio');
+    dom.awardAudio = $('awardAudio');
     dom.ctxWrap = $('ctxWrap');
     dom.ctxBtn = $('ctxBtn');
     dom.stageViewBtn = $('stageViewBtn');
@@ -5961,6 +6098,7 @@
         meta: {
           title: meta.title, subtitle: meta.subtitle, date: meta.date, screenLine: meta.screenLine,
           screenMode: meta.screenMode || 'main',
+          screenSeq: meta.screenSeq || 0,
           currentAward: meta.currentAward,
           awards: meta.awards.map(function (a) { return { id: a.id, name: a.name, winner: a.winner, comment: a.comment, candidates: (a.candidates || []).slice() }; }),
           gift: { title: meta.gift.title, message: meta.gift.message, allowGiftDownload: !!meta.gift.allowGiftDownload, hasImage: !!meta.gift.image, imageLen: (meta.gift.image || '').length }
@@ -5981,7 +6119,7 @@
         overlaysDrawn: overlayDrawn, overlaysCulled: overlayCulled,
         zoom: zoom, cam: { x: Math.round(cam.x), y: Math.round(cam.y) },
         ctxAction: dom.ctxBtn ? dom.ctxBtn.dataset.act : '',
-        peers: peers.map(function (p) { return { uid: p.uid, nick: p.nick, avatar: p.avatar, x: p.x, y: p.y, tx: p.tx, ty: p.ty, dir: p.dir, seat: p.seat, drink: p.drink, bubble: p.bubble, bubbleAt: p.bubbleAt }; }),
+        peers: peers.map(function (p) { return { uid: p.uid, nick: p.nick, avatar: p.avatar, x: p.x, y: p.y, tx: p.tx, ty: p.ty, dir: p.dir, seat: p.seat, drink: p.drink, bubble: p.bubble, bubbleAt: p.bubbleAt, away: !!p.away }; }),
         online: st ? { joined: st.joined, code: st.code, owner: st.owner, uid: st.uid, connecting: st.connecting, error: st.error, errorQuota: st.errorQuota, isOwner: st.isOwner, peerCount: st.peers ? st.peers.length : 0, max: st.max, updatedBy: st.updatedBy || '' } : null,
         adminBtnHidden: dom.adminBtn ? dom.adminBtn.classList.contains('hidden') : null,
         /* v2.0 상태 */

@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 v2.0 — 무료 Firebase 실시간 온라인 (online.js)
+   🏆 온라인 시상식 무대 v2.4 — 무료 Firebase 실시간 온라인 (online.js)
    ------------------------------------------------------------------------
    · 온라인 생카(saengka-online)와 같은 무료 Firebase Spark 프로젝트를 재사용합니다. (0원)
      → 설정 값은 firebase-config.js (window.AWARDS_FIREBASE_CONFIG) — 생카와 동일한 공개 값.
@@ -18,6 +18,8 @@
             PC와 25초 이상 어긋나도 서로가 보인다. 내 presence 가 문서에서 사라지면 자동 복구.
        ② 행사 정보·시상 부문·현재 발표 부문·웰컴 기프트(allowGiftDownload 포함)·
           무대 스크린 설정(screen)·MC 명단(mcUids) (keys.meta)
+          · v2.4 — meta.screenSeq(화면 전환 단조 증가 순서 번호)도 함께 동기화:
+            부사회자(MC)의 낙관적 스크린 전환을 방장의 낡은 스냅샷이 되돌리지 않는다
        ③ 축하 방명록 (keys.guestbook · 무깜빡임 병합 적용)
        ④ 채팅·수상 소감·축하 공지 로그 (keys.chat · 최근 50개 · id 합집합 병합)
        ⑤ 이펙트 이벤트 (keys.fx.<uid> — 접속자마다 자기 슬롯에만 씀)
@@ -33,6 +35,8 @@
        · visibilitychange(숨김)/pagehide(이탈) 시 내 presence 정리, 다시 보이면 즉시 재전송
    · 안전장치: 모든 요청 15초 타임아웃 · 오프라인/권한 실패/한도 초과(resource-exhausted) 시
      친절 안내 + 로컬 모드 자동 폴백 (앱은 로컬 모드로 100% 계속 동작)
+   · v2.4 — presence 유지 시간: 일반 STALE_MS 120초 · 탭이 숨겨진 away 피어는 10분(AWAY_STALE_MS)
+     · 탭을 내려도(다른 창 사용) presence 를 지우지 않고 away:true 하트비트를 보낸다
    · 방 코드를 입력하지 않으면 완전 로컬 모드로 100% 동작
    ════════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -44,7 +48,8 @@
   var SDK_FILES = ['firebase-app-compat.js', 'firebase-firestore-compat.js', 'firebase-auth-compat.js'];
   var REQ_TIMEOUT_MS = 15000;
   var MAX_PLAYERS = 10;
-  var STALE_MS = 25000;
+  var STALE_MS = 120000;             /* v2.4 — 25초→120초: 잠시 말을 멈춘 창·느린 네트워크에서도 상대가 사라지지 않게 */
+  var AWAY_STALE_MS = 600000;        /* v2.4 — 탭이 숨겨진(away) 접속자는 10분까지 유지: 다른 창 쓰는 동안 캐릭터가 사라져 보이던 버그 수정 */
   var HEARTBEAT_MS = 12000;
   var POS_DEBOUNCE_MS = 2000;        /* 2초 스로틀 */
   var META_DEBOUNCE_MS = 700;
@@ -227,12 +232,13 @@
       drink: drink,
       bubble: String(m.bubble == null ? '' : m.bubble).slice(0, 60),
       bubbleAt: Number(m.bubbleAt) || 0,
+      away: !!document.hidden,           /* v2.4 — 탭이 숨겨진 상태(다른 창/탭 사용 중) 표시 */
       ts: Date.now()
     };
   }
   function presenceKeyOf(p) {
     if (!p) return '';
-    return [p.x, p.y, p.dir, p.nick, p.avatar, p.seat, p.drink ? (p.drink.id + ':' + p.drink.pct) : '', p.bubble, p.bubbleAt].join('|');
+    return [p.x, p.y, p.dir, p.nick, p.avatar, p.seat, p.drink ? (p.drink.id + ':' + p.drink.pct) : '', p.bubble, p.bubbleAt, p.away ? 1 : 0].join('|');
   }
 
   /* ── meta 직렬화 / 복원 (data URL 이미지 → assets 서브컬렉션) ── */
@@ -328,6 +334,7 @@
       date: String(meta.date || '').slice(0, 40),
       screenLine: String(meta.screenLine || '').slice(0, 80),
       screenMode: meta.screenMode === 'award' ? 'award' : 'main',   /* v2.2 — 'main' = 행사 정보 메인 / 'award' = 발표·수상 화면 (keys.meta 동기화) */
+      screenSeq: Math.max(0, Math.round(Number(meta.screenSeq) || 0)), /* v2.4 — 화면 전환 단조 증가 순서 번호 (낡은 스냅샷 무시 기준) */
       currentAward: Math.max(0, Math.min(999, Math.round(Number(meta.currentAward) || 0))),
       awards: awards,
       gift: giftOut,
@@ -572,7 +579,9 @@
     if (sess.heartbeat) clearInterval(sess.heartbeat);
     sess.heartbeat = setInterval(function () {
       if (!sess || !sess.joined) return;
-      if (document.hidden) return;
+      /* v2.4 — 창을 내려도(다른 창·탭 사용) 하트비트를 계속 보낸다 (away:true 포함).
+         브라우저가 탭을 스로틀해 1분에 1회 정도로 늦춰도, 숨긴 순간 1회 보내 둔 away 하트비트가
+         10분까지 유효하므로 상대 화면에서 사라지지 않는다. */
       sendPresenceNow(true);   /* heartbeat: ts 갱신 (12초) */
     }, HEARTBEAT_MS);
     renderUI();
@@ -942,7 +951,7 @@
      → 휴대폰 시계가 PC와 25초 이상 어긋나도(앞서든 뒤서든) 상대가 사라지지 않는다. */
   function presenceEntrySig(p) {
     try {
-      return JSON.stringify([p.nick, p.avatar, p.x, p.y, p.dir, p.seat, p.drink && p.drink.id, p.drink && p.drink.pct, p.bubble, p.bubbleAt, p.ts]);
+      return JSON.stringify([p.nick, p.avatar, p.x, p.y, p.dir, p.seat, p.drink && p.drink.id, p.drink && p.drink.pct, p.bubble, p.bubbleAt, p.away ? 1 : 0, p.ts]);
     } catch (e) { return 'e'; }
   }
   function updatePeersFromPresence() {
@@ -960,7 +969,11 @@
       var sig = presenceEntrySig(p);
       var rec = seen[uid];
       if (!rec || rec.sig !== sig) { rec = seen[uid] = { sig: sig, at: now }; }
-      if (now - rec.at > STALE_MS) { if (uid !== meUid) stale.push(uid); return; }
+      /* v2.4 — 탭을 내려 둔(away) 접속자는 10분, 일반 접속자는 120초까지 유령으로 본다.
+         다른 창을 쓰는 동안 브라우저가 타이머를 늦추거나 멈춤해도 캐릭터가 사라져 보이지 않는다.
+         (presenceSeen=내가 목격한 로컬 시각 기준은 그대로 유지 → 기기 시계 오차 방어도 그대로) */
+      var limit = p.away ? AWAY_STALE_MS : STALE_MS;
+      if (now - rec.at > limit) { if (uid !== meUid) stale.push(uid); return; }
       if (uid === meUid) return;
       var drink = null;
       if (p.drink && typeof p.drink === 'object' && p.drink.id) {
@@ -978,6 +991,7 @@
         drink: drink,
         bubble: String(p.bubble == null ? '' : p.bubble).slice(0, 60),
         bubbleAt: Number(p.bubbleAt) || 0,
+        away: !!p.away,
         ts: ts, seenAt: rec.at, isMe: false
       });
     });
@@ -1018,6 +1032,8 @@
       errorQuota: !!state.errorQuota,
       peers: state.peers.slice(),
       max: MAX_PLAYERS,
+      staleMs: STALE_MS,
+      awayStaleMs: AWAY_STALE_MS,
       isOwner: isOwner()
     };
   }
@@ -1033,7 +1049,9 @@
       if (document.hidden) {
         if (sess.posTimer) { clearTimeout(sess.posTimer); sess.posTimer = null; }
         /* v2.1 — 창을 내려도 presence 를 지우지 않는다: 다른 화면에서 그 사람이 사라지거나
-           닉네임이 '손님/GUEST'로 떨어지지 않게 유지 (pagehide/명시적 퇴장 때만 삭제) */
+           닉네임이 '손님/GUEST'로 떨어지지 않게 유지 (pagehide/명시적 퇴장 때만 삭제)
+           v2.4 — 숨긴 시점에 away:true 로 마지막 하트비트 1회 전송 (이후 10분간 상대 화면에 유지) */
+        sendPresenceNow(true);
       } else {
         sendPresenceNow(true);
       }
@@ -1072,6 +1090,8 @@
   window.AwardsOnline = {
     MAX_PLAYERS: MAX_PLAYERS,
     POS_DEBOUNCE_MS: POS_DEBOUNCE_MS,
+    STALE_MS: STALE_MS,
+    AWAY_STALE_MS: AWAY_STALE_MS,
     ROOM_COLLECTION: ROOM_COLLECTION,
     init: init,
     boot: boot,

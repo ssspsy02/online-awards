@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════════
-   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.3 / cache awards-v6
+   🏆 온라인 시상식 무대 — sw.js (오프라인 PWA) v2.4 / cache awards-v7
    · HTML·JS·CSS·JSON 요청은 network-first (오프라인/실패 시에만 캐시 폴백)
      → index.html 은 새 버전인데 app.js/styles.css/i18n.js/online.js 는 옛 캐시가
        섞여 실행되는 '버전 엇갈림' 차단. 등록 시 updateViaCache:'none'.
@@ -10,26 +10,29 @@
      · Range(206) 부분 응답은 cache.put 하지 않음(200 전체 응답만 저장)
    · 모든 경로는 상대 경로('./') — 하위 경로(/online-awards/) 배포에서도 안전
    · v2.3 — 기본 테마 단일 고정 · 로비부터 BGM 자동 시도/🎵 버튼 (오디오 처리 변경 없음)
-   · index.html 이 ./styles.css?v=2.3 · ./i18n.js?v=2.3 · ./firebase-config.js?v=2.3 ·
-     ./online.js?v=2.3 · ./app.js?v=2.3 로 요청 → CORE_ASSETS 도 같은 ?v=2.3 URL 로
+   · v2.4 — 🏆 상 수령(상 건네기) 효과음 assets/award.mp3 · 113KB pre-cache 포함(캐시 우선) ·
+     부사회자 스크린 깜빡임(screenSeq) · PC 다른 창 사용 중 초대 캐릭터 유지(away presence) — 보안 규칙 무변경
+   · index.html 이 ./styles.css?v=2.4 · ./i18n.js?v=2.4 · ./firebase-config.js?v=2.4 ·
+     ./online.js?v=2.4 · ./app.js?v=2.4 로 요청 → CORE_ASSETS 도 같은 ?v=2.4 URL 로
      precache, 오프라인 매치는 ignoreSearch 로 안전 폴백
    ════════════════════════════════════════════════════════════════════════ */
-var CACHE_VERSION = 'awards-v6';
+var CACHE_VERSION = 'awards-v7';
 var CACHE_NAME = 'online-awards-' + CACHE_VERSION;
 
 var CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.3',
-  './i18n.js?v=2.3',
-  './firebase-config.js?v=2.3',
-  './online.js?v=2.3',
-  './app.js?v=2.3',
+  './styles.css?v=2.4',
+  './i18n.js?v=2.4',
+  './firebase-config.js?v=2.4',
+  './online.js?v=2.4',
+  './app.js?v=2.4',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
   './apple-touch-icon.png',
   './assets/drumroll.mp3',
+  './assets/award.mp3',
   './assets/fonts/Galmuri11.woff2',
   './assets/fonts/Galmuri11-Bold.woff2',
   './assets/fonts/Galmuri9.woff2',
@@ -97,7 +100,7 @@ self.addEventListener('fetch', function (event) {
 
   /* v2.2 — 내장 BGM(assets/bgm.m4a) 등 대용량 오디오: Range(206) 응답은 Cache API 에 저장할 수 없고
      초기 pre-cache 대상도 아니므로 SW 가 가로채지 않고 브라우저가 직접 스트리밍/HTTP 캐시
-     (작은 두구두구 SFX assets/drumroll.mp3 는 pre-cache 후 아래 캐시 우선 경로로 제공) */
+     (작은 SFX assets/drumroll.mp3 · assets/award.mp3 는 pre-cache 후 아래 캐시 우선 경로로 제공) */
   if (/\.(?:m4a|ogg|wav|aac|flac)$/i.test(url.pathname)) return;
 
   var isNavigate = req.mode === 'navigate';

@@ -1,14 +1,36 @@
-# 🏆 온라인 시상식 무대 (`online-awards`) v2.3
+# 🏆 온라인 시상식 무대 (`online-awards`) v2.4
 
 레드카펫 입장 로비 → **시상식 무대 & 관객석** 탑다운 도트 맵에서 함께 즐기는 독립 웹앱(PWA)입니다.
 기존 `saengka-online`(생카)과 같은 방식이지만 **카페가 무대·관객석으로 바뀐** 별도 앱이며,
 기존 프로젝트 파일은 하나도 수정하지 않았습니다. (읽기·에셋 복사만 함)
 **굿즈·럭키드로우는 넣지 않았습니다.** (방문객 티켓 = 🎟️ VIP 초대권, 웰컴 기프트, 웰컴 드링크만)
 
-- 버전: **v2.3**
+- 버전: **v2.4**
 - 라이브: https://ssspsy02.github.io/online-awards/ (GitHub 공개 저장소 `ssspsy02/online-awards`, GitHub Pages `main` / 루트)
-- 코드 버전 쿼리: `?v=2.3` (HTML·JS·CSS 버전 엇갈림 방지)
-- 서비스 워커 캐시: `online-awards-awards-v6` (`sw.js` `CACHE_VERSION = 'awards-v6'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+- 코드 버전 쿼리: `?v=2.4` (HTML·JS·CSS 버전 엇갈림 방지)
+- 서비스 워커 캐시: `online-awards-awards-v7` (`sw.js` `CACHE_VERSION = 'awards-v7'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3·award.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+
+### v2.4 변경 사항 (2026-12-30)
+
+1. **🏆 상 수령(상 건네기·수상) 효과음 = 실제 수상 MP3 (`assets/award.mp3`)** — 사용자 요청(`[#19523]`): *"상 딱 받았을때 효과음 이걸로해줘"*
+   - 사용자가 첨부한 MP3(`AudioCutter_myinstants2-5865fbb75d0c4f1c818f4b13cbdb336d.mp3` · **4.164초 · 48kHz stereo · 115,420 B (113KB)**)를 **재인코딩 없이 원본 그대로** `assets/award.mp3` 로 복사했습니다(SHA-256 동일).
+   - `<audio id="awardAudio" src="./assets/award.mp3" preload="none" playsinline>` 를 추가하고, **상 건네기(수여/수상) 이벤트**(`give` · 레거시 `award`) 발생 시 기존 Web Audio 합성 3음 팡파르+차임+박수 대신 **`assets/award.mp3` 를 모든 접속자 화면에서 1회 재생**합니다(볼륨 **0.70** · `drumroll.mp3` 0.65와 어울림).
+   - **기존 `🔊/🔇` SFX 토글(`awards_v1_sfx`) 연동**: 음소거면 호출·재생 0, 재생 중에 끄면 즉시 정지.
+   - **겹침 방지**: 두구두구 드럼롤이 아직 울리는 중에 상 건네기가 일어나면 `drumroll` 을 먼저 **정지(pause) + `currentTime=0`** 시킨 뒤 `award.mp3` 를 재생하고, 반대로 드럼롤이 시작될 때는 `award.mp3` 를 먼저 정지합니다. 연속 수상·빠른 재수여는 `currentTime=0` 부터 깔끔하게 다시 재생.
+   - **실패/차단 폴백**: `NotAllowedError`(자동재생 차단)·`NotSupportedError`·파일 오류 시 **콘솔 에러 0건**으로 기존 합성 팡파르(`sfxFanfareFull`)로 조용히 폴백(호출 카운트 이중 증가 없음). 차단은 다음 수상에서 다시 MP3 시도, 미지원은 바로 합성.
+   - 113KB 로 가벼워 `sw.js` pre-cache 에 포함(오프라인에서도 재생 · cache-first, `drumroll.mp3` 와 같은 정책).
+2. **📱 부사회자(지정 MC) 스크린 클릭 깜빡임 근본 수정 (`meta.screenSeq`)** — 사용자 제보(`[#19541]`): *"부사회자… 스크린 클릭해서 넘길때마다 이전것과 다음것 글씨가 왔다갔다 깜빡거려. 주최자눈엔 잘보인대."*
+   - **원인**: 부사회자(비주최자 게스트)는 `keys.meta` 쓰기 권한 경로가 아니라 **낙관적 로컬 전환 + `keys.fx.<uid>` 이벤트**로 방장에게 알리고, 방장이 700ms 디바운스(`pushMeta`)로 `keys.meta` 를 써서 되돌려 보냅니다. 이때 **이미 지나간 이전 전환의 스냅샷**이 늦게 도착하면 게스트의 `applyRemoteMeta` 가 그대로 덮어써서 화면이 한 번 되돌아갔다가 다음 스냅샷에 다시 앞으로 가는 **핑퐁(깜빡임)**이 생겼습니다(모바일 지연·기기 시계 차이로 `announce.ts` 가 달라 같은 내용도 dedupe되지 않았고, `cursor` 까지 되돌아가 다음 클릭이 같은 부문을 반복하기도 했습니다). 방장은 원격 메타를 무시(`isHostOrOpen`)하므로 증상이 없었습니다.
+   - **수정**: 화면 전환의 **단조 증가 순서 번호 `meta.screenSeq`** 를 추가했습니다(`announce` · `give` · `resetScreen` 마다 +1, `keys.meta.screenSeq` 로 동기화, fx 에도 `seq` 포함).
+     · `applyRemoteMeta` 는 **원격 `screenSeq` 가 내 화면보다 낮으면(낡은 스냅샷) 화면 상태(`screenMode`·`announce`·`result`·`cursor`·`currentAward`·`slideIndex`)를 돌리지 않고**, 행사 정보·부문 목록·스크린 설정 등 나머지만 반영합니다.
+     · 방장이 부사회자의 fx 를 받을 때는 **보낸 사람의 `seq` 를 그대로 채택**(재증가 없음)하고 `announce.ts` 도 보낸 사람의 ts 를 유지해 같은 전환이면 불필요한 덮어쓰기가 생기지 않습니다.
+     · `firestore.rules` **무변경**(기존 규칙 그대로, 새 필드는 `keys.meta` 안).
+3. **🖥️ PC가 다른 창을 쓰는 동안 사라지던 캐릭터 수정 (presence `away` · 유지 시간 상향)** — 사용자 제보(`[#19552]`): *"모바일눈에 pc쓰는사람이 다른창을 잠시 쓰고있으면 그 pc쓰는 사람의 캐릭터가 사라져보이더라고. 그사람이 다시 시상식 창을 사용하면 다시 나타나보여."*
+   - **원인**: PC가 다른 창으로 가면 `visibilitychange(hidden)` → 하트비트를 멈추고(`document.hidden` return) 이전에는 presence 를 25초(`STALE_MS`) 뒤 유령으로 판정 → 모바일에서 그 사람이 사라졌고, 돌아와 하트비트가 재개되면 다시 나타났습니다.
+   - **수정**: 창을 내려도 **presence 를 지우지 않고**, 숨긴 시점에 **`away: true` 마지막 하트비트 1회**를 보내며, 하트비트는 숨김 상태에서도 계속 시도합니다(브라우저 스로틀로 1분에 1회 정도).
+     · `STALE_MS` **25초 → 120초**(일반), `away` 표시가 있는 피어는 **`AWAY_STALE_MS` 10분**까지 유지. 실제 퇴장은 `leaveRoom()`·`pagehide` 로 즉시 삭제되므로 정상 퇴장에는 영향 없음.
+     · **v2.0의 로컬 수신 시각(`presenceSeen`) 기준 시계 오차 방어는 그대로 유지**(원격 ts 비교 안 함). 창으로 돌아오면 `away:false` 로 즉시 재전송.
+4. **버전**: `index.html` `?v=2.4` (5태그) · `app.js` `VERSION = '2.4'` · `sw.js` `CACHE_VERSION = 'awards-v7'` · `exports/online-awards.zip` 재생성 + `.sha256` 갱신.
 
 ### v2.3 변경 사항 (2026-12-30)
 
@@ -236,12 +258,13 @@ exports/online-awards/
 ├── online.js             실시간 온라인 (awards/{roomCode} · Firestore · presence/meta/guestbook/chat/fx/slide)
 ├── firebase-config.js    saengka-online 과 동일한 공개 Firebase 설정 (window.AWARDS_FIREBASE_CONFIG)
 ├── firestore.rules       통합 보안 규칙 (v1.0과 동일 · 변경 없음)
-├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3, cache awards-v6 · bgm.m4a 미가로채기)
+├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3/award.mp3, cache awards-v7 · bgm.m4a 미가로채기)
 ├── manifest.json         PWA 매니페스트
 ├── icon-192.png / icon-512.png / apple-touch-icon.png
 └── assets/
     ├── bgm.m4a           v2.2 내장 BGM — Soon's BGM (길순의 방송BGM) · 시상식 BGM (방송용/저작권 없는 BGM), AAC 44.1kHz stereo 219.939s 3.56MB (커버 mjpeg 제거)
     ├── drumroll.mp3      v2.2 🥁 두구두구 발표 SFX (사용자 제공 MP3 · 5.948s · 48kHz stereo · 144,220 B)
+    ├── award.mp3         v2.4 🏆 상 수령(상 건네기) 효과음 (사용자 제공 MP3 · 4.164s · 48kHz stereo · 115,420 B · 재인코딩 없이 원본 그대로)
     ├── nekonin/pipo-nekonin001~032.png   Pipoya NEKONIN 32종 (96×128, 4방향×3프레임)
     └── fonts/Galmuri11.woff2 · Galmuri11-Bold.woff2 · Galmuri9.woff2 · Galmuri7.woff2
 ```
@@ -254,6 +277,7 @@ exports/online-awards/
 - **Font**: [Galmuri](https://quiple.dev/galmuri) (OFL, © quiple) — 4종을 로컬 번들로 포함
 - **BGM**: **Soon's BGM (길순의 방송BGM)** — *시상식 BGM (방송용/저작권 없는 BGM)*, https://youtu.be/Zg9N0aG4MNc — 사용자가 직접 전달한 파일(`assets/bgm.m4a`, 원본 그대로 · 커버 이미지만 제거)을 내장 배경음악으로 사용합니다.
 - **두구두구 SFX**: 사용자 제공 드럼롤 MP3(`assets/drumroll.mp3`, 5.948s) — `두구두구` 발표에서 합성음 대신 재생.
+- **상 수령 효과음**: 사용자 제공 수상 효과음 MP3(`assets/award.mp3`, 4.164s · 48kHz stereo · 115,420 B · 원본 `AudioCutter_myinstants2-5865fbb75d0c4f1c818f4b13cbdb336d.mp3` 그대로) — 상 건네기(수여/수상) 순간 합성 팡파르 대신 재생.
 - **그 외 모든 그래픽**: 로비·무대·스크린·트로피·의자·소품, **꽃다발·토마토·터짐 파티클·🏆 배지·MC 배지·조이스틱·채팅 패널·무대 보기 UI** = **HTML5 Canvas / CSS 코드로 직접 그림**. 이모지는 시스템 이모지 폰트. **AI 생성 이미지 0장**. 외부 배경 이미지 없음
 - YouTube·Google Slides iframe은 주최자가 입력한 공개 링크만 임베드(무료, API 키 없음)
 
