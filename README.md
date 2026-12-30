@@ -1,14 +1,33 @@
-# 🏆 온라인 시상식 무대 (`online-awards`) v2.4
+# 🏆 온라인 시상식 무대 (`online-awards`) v2.5
 
 레드카펫 입장 로비 → **시상식 무대 & 관객석** 탑다운 도트 맵에서 함께 즐기는 독립 웹앱(PWA)입니다.
 기존 `saengka-online`(생카)과 같은 방식이지만 **카페가 무대·관객석으로 바뀐** 별도 앱이며,
 기존 프로젝트 파일은 하나도 수정하지 않았습니다. (읽기·에셋 복사만 함)
 **굿즈·럭키드로우는 넣지 않았습니다.** (방문객 티켓 = 🎟️ VIP 초대권, 웰컴 기프트, 웰컴 드링크만)
 
-- 버전: **v2.4**
+- 버전: **v2.5**
 - 라이브: https://ssspsy02.github.io/online-awards/ (GitHub 공개 저장소 `ssspsy02/online-awards`, GitHub Pages `main` / 루트)
-- 코드 버전 쿼리: `?v=2.4` (HTML·JS·CSS 버전 엇갈림 방지)
-- 서비스 워커 캐시: `online-awards-awards-v7` (`sw.js` `CACHE_VERSION = 'awards-v7'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3·award.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+- 코드 버전 쿼리: `?v=2.5` (HTML·JS·CSS 버전 엇갈림 방지)
+- 서비스 워커 캐시: `online-awards-awards-v8` (`sw.js` `CACHE_VERSION = 'awards-v8'`, HTML/JS/CSS/JSON = network-first, 이미지·폰트·drumroll.mp3·award.mp3 = cache-first, `bgm.m4a` 는 pre-cache 제외·SW 미가로채기, 등록 시 `updateViaCache:'none'`)
+
+### v2.5 변경 사항 (2026-12-30) — 8인 실전 전수점검에서 발견한 실제 버그 3건 최소 수정
+
+8인(주최자 + 부사회자 MC + 일반 관객 6명, 시계 −120s/+180s 혼합) 실전 시나리오·정적 점검에서 **재현 가능한 버그 3건**을 찾아 최소·안전하게 고쳤습니다. `firestore.rules` · `online.js` · `i18n.js` · `styles.css` 는 **무변경**입니다.
+
+1. **💬 동시 채팅 유실 복구 (`applyRemoteChat` 재전송 규칙)** — 8인 실전에서 발견
+   - **원인**: 채팅은 `keys.chat` 배열 **전체를 덮어쓰기**(마지막 쓰기 승리)로 저장하는데, `applyRemoteChat` 은 원격에 없는 내 메시지 중 **"가장 최신 원격 메시지보다 오래된" 것을 다시 올리지 않았습니다.** 그래서 두 사람이 비슷한 시각에(또는 8명이 동시에) 보내면 늦게 쓴 쪽이 앞 메시지를 덮어써 **원격 문서에서 메시지가 사라졌습니다.** 재현(수정 전): 8명 동시 전송 → 문서에 1건만 남고 클라이언트별 1~3건; 2명이 0·200·350ms 간격으로 보내도 문서에 1건만 남음(보낸 사람 화면에는 남지만 다른 사람·늦은 접속자에게는 유실).
+   - **수정**: `applyRemoteChat` 에서 원격에 없는 내 메시지가 **최근 15초(`CHAT_REPAIR_MS`) 안에 보낸 것**이고 아직 50개 창 안에 남아 있으면 다시 올려, 각 클라이언트가 자기 메시지를 복구하며 **합집합으로 수렴**하게 했습니다. (50개 밖으로 밀려난 오래된 메시지는 `chatLog` 에서 빠져 되살아나지 않음)
+   - **검증**: 8명 동시 전송 → 8명 전원 + Firestore 문서 모두 8건 수렴(유실 0). 2명 간격 0·100·200·350·500·800·1200ms 모두 2건 수렴.
+2. **🚪 다른 방의 옛 `screenSeq` 가 새 방 화면을 막던 재입장 게스트 버그** — v2.4 `screenSeq` 가드의 회귀
+   - **원인**: 게스트의 localStorage `awards_v1_meta` 에 **이전 방에서 받은 높은 `screenSeq`**(예: 4)가 남아 있는데 새 방(또는 방이 새로 만들어진 방)의 `screenSeq` 가 더 낮으면(예: 1), v2.4 의 "낡은 스냅샷 무시" 가드가 **새 방의 현재 화면 스냅샷을 낡은 것으로 오인해 차단**했습니다. 그 게스트는 새 방에 입장했는데도 **옛 방의 발표/수상 화면을 계속 표시**했습니다. 재현(수정 전): 옛 방 seq 2(최고의 순간 상) → 새 방 seq 1(따뜻한 한마디 상) 입장 후 게스트 화면이 옛 방 상태(seq 2·최고의 순간 상) 그대로.
+   - **수정**: `onOnlineStatus` 에서 **방 코드가 바뀐 게스트(uid≠owner)** 의 진입 시 `meta.screenSeq=0` 과 화면 상태(`screenMode`·`result`·`announce`·`cursor`·`screenFlash`)를 초기화한 뒤 방의 첫 스냅샷을 그대로 받습니다. (주최자는 로컬 메타가 원본이므로 건드리지 않음 · `leaveRoom` 후 재입장·다른 방 이동 모두 해당)
+   - **검증**: 옛 방 seq 4 → 새 방 seq 1 재입장 게스트가 새 방 현재 화면 정확히 수신 + 이후 전환도 정상 추종. 같은 방 내 MC 연속 클릭 깜빡임 방지(v2.4)는 그대로 유지(회귀 0).
+3. **😊 감정표현 말풍선이 presence 스냅샷에 덮이던 문제 (`onPeersUpdate`)**
+   - **원인**: 감정표현 fx 는 도착 즉시 상대 말풍선을 띄우지만(`applyReactionFx`), 상대의 presence 반영은 최대 2초 스로틀입니다. 그 사이 도착한 **빈/옛 presence 스냅샷**이 말풍선을 지워, 8명이 동시에 감정표현하면 일부(재현: 2/7명)의 말풍선이 화면에서 사라졌습니다(2초 뒤 presence 가 따라오면 다시 뜸).
+   - **수정**: `onPeersUpdate` 에서 **빈 presence 말풍선은 방금(2.5초 이내) fx 로 띄운 말풍선을 지우지 않게** 보호했습니다. (새 채팅 등 비어 있지 않은 말풍선은 종전처럼 즉시 반영)
+   - **검증**: 8명이 감정표현 8종을 동시에 → 8명 전원이 나머지 7명 버블까지 정확히 수신. 무대 보기 배지·6초 만료·채팅 말풍선 동작 회귀 0.
+4. **버전**: `index.html` `?v=2.5` (5태그) · `app.js` `VERSION = '2.5'` · `sw.js` `CACHE_VERSION = 'awards-v8'` (`CORE_ASSETS` 도 `?v=2.5`) · `exports/online-awards.zip` + `.sha256` 재생성.
+5. **마이너 참고(미수정 · 8인 시나리오 영향 없음)**: ① `joinRoom` 정원 확인의 active 카운트가 원격 `ts` 와 내 시계를 비교해 시계가 −120초 뒤진 기기는 정원(10) 계산에서 빠짐(실제 초대는 10명 미만이라 무해) ② `appliedFxIds`·`chatSeenIds` 는 세션 동안 id 만 누적(항목당 수십 B) ③ `i18n.js` `toast.speech` 중복 키(4개 언어 동일 값, v2.1 수상소감 버튼 제거 잔여) ④ 같은 사람이 스냅샷 간격 안에 감정표현→던지기를 연달아 하면 `keys.fx.<uid>` 슬롯 1개라 먼저 이벤트가 유실될 수 있음 ⑤ 같은 좌석에 두 사람이 앉으면 겹침(좌석 예약 기능 없음).
 
 ### v2.4 변경 사항 (2026-12-30)
 
@@ -258,7 +277,7 @@ exports/online-awards/
 ├── online.js             실시간 온라인 (awards/{roomCode} · Firestore · presence/meta/guestbook/chat/fx/slide)
 ├── firebase-config.js    saengka-online 과 동일한 공개 Firebase 설정 (window.AWARDS_FIREBASE_CONFIG)
 ├── firestore.rules       통합 보안 규칙 (v1.0과 동일 · 변경 없음)
-├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3/award.mp3, cache awards-v7 · bgm.m4a 미가로채기)
+├── sw.js                 서비스 워커 (network-first 코드 자원, cache-first 이미지/폰트/drumroll.mp3/award.mp3, cache awards-v8 · bgm.m4a 미가로채기)
 ├── manifest.json         PWA 매니페스트
 ├── icon-192.png / icon-512.png / apple-touch-icon.png
 └── assets/
@@ -369,6 +388,35 @@ Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×102
 
 스크린샷(`downloads/online-awards-v2-4-shots/`): `v2.4_award_give_390.png`(로컬 상 건네기 순간) · `v2.4_live_map_390.png`(라이브 맵).
 
+## 12. 검증 결과 (v2.5 · 로컬 + 라이브) — 8인 실전 최종 전수점검
+
+Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×1024 · 1280×800)에서 페이지 콘솔 error/warning/pageerror/4xx/5xx 0건**(외부 임베드 요청은 테스트에서 스텁 처리). 테스트 스크립트: `tmp/awards-v25-qa/` · 결과 로그: `out_*.txt`.
+
+| 스위트 | 내용 | 결과 |
+|---|---|---|
+| 정적 QA (`test_static_qa.py`) | JS 5파일 esprima 파싱 OK · i18n ko/en/ja/zh 각 353키 완전 대칭(누락·초과·빈 값 0 · 코드 사용 키 전부 존재) · index.html ID 92개 중복 0 · 버튼 30개 전부 참조(dead listener 0) · sw `CACHE_VERSION='awards-v8'`·`CORE_ASSETS` 49개 전부 실제 파일·`?v=2.5`·bgm.m4a 제외(미캐시 파일은 bgm.m4a 뿐) · 버전 태그 5개 `?v=2.5`·`VERSION='2.5'` · `firestore.rules` 무변경 · JSON.parse 4곳 전부 try/catch · localStorage 직접 접근 4곳 전부 ls* 래퍼 · innerHTML 43곳 사용자 값 미이스케이프 0 · dom.* 87개 전부 할당 · 1회성 바인딩 4종 각 1회 · 상한/만료 정리(confetti 420·projectiles 24·svReactions 8) · online.js `update` 8곳 전부 `updatedBy==auth.uid` · 에셋 set `k/v/by==uid` · delete/list 호출 0 | **38 PASS / 0 FAIL** |
+| **8인 실전 온라인** (`test_8p_online.py`) — 주최자(1280, 0s) + 부MC(390, −120s) + 관객 6명(390/768/1280, +180s·−120s·0 혼합) · Firebase 모킹 + **firestore.rules awards 블록을 매 쓰기마다 대조하는 RulesBroker** | **A** 8명 입장·피어 7명·닉네임 정확·isOwner/⚙️ 경계·규칙 위반 0 · **B** 방장 MC 지정→해제 · 일반 관객 MC 버튼 3종 숨김+전용 함수 7종 차단+스크린 클릭 무반응 · **C** 8개 좌석 전원 착석(방향 up·좌석 동기화) · 드링크 50%→0%(자기·전원 피어 drink null 컵 제거) · **D** 부MC 스크린 5연속(800ms)→MC/주최자/+180s 관객/390 관객 모두 0→1→2→3→0 역전 0 · 버스트(3클릭/120ms) 전원 단조 전진·최종 index 3 일치 · 주최자 2클릭→3→0→1 추종 · **E** 주최자+부MC 동시 [다음 부문]x2 · [상 건네기]+[기본 스크린] · [기본 스크린]+[상 건네기] · [상 건네기 H]+[상 건네기 M] → 4케이스 모두 8명 `screenSeq`·화면 상태 완전 일치 수렴 · **F** 늦은 접속자: 수상 결과(최고의 순간 상·부MC 시상·무대 전체)·screenSeq·MC 목록·피어 8명·관객5 드링크(hotchoco 100%) 정확 수신, 기존 8명도 8피어 인식, 퇴장 시 7명 복귀 · **G** 새로고침 재접속: 자동 재입장·프로필/결과/MC/화면 유지·피어 중복 0·이후 전환 추종 · **H** 8명 동시 채팅 8건 전원·문서 8건 합집합 수렴 · HTML 태그 `<img onerror><script>`·이모지·80자 문구: 텍스트 그대로·DOM 주입 0·`__xss` 미실행·가로 넘침 0 · **H2** 8명이 감정표현 8종 동시→전원 나머지 7명 버블 정확 · 8명 동시 꽃/토마토→전원 projectiles 8 · **I** 특수문자 행사명 `<b>"A&B'</b> 🏆 <img onerror>`: 8명 HUD·로비 원문·자식 요소 0·가로 넘침 0 · **J** PC 호스트 다른 창(hidden+타이머 동결) 62초: away 하트비트 1회·7명 전원 유지(사라짐 0)·쓰기 추가 0·복귀 away=false·`leaveRoom` 즉시 7명 퇴장+presence 키 삭제 · **K** 옛 방 seq 4→새 방 seq 1 재입장 게스트 현재 화면 정확 수신+이후 추종 · 콘솔 0/8클라이언트 · 규칙 permission-denied 0 | **57 PASS / 0 FAIL** |
+| **오디오 충돌 전수** (`test_audio.py`) — 자동재생 허용 온라인 4인 + 기본 정책(차단) 게이트 | 로비 4명 BGM 자동재생·버튼 상태 공유 · 입장 후 끊김 0 · 기기별 🎵 OFF/ON 독립·HUD/로비 버튼 함께 갱신 · 🔇 SFX 독립 · YouTube 설정→4명 미니 186×105·BGM pause(held)·`elementFromPoint`=iframe·HUD 겹침 0 · 기기별 미니 닫기→그 기기만 복귀 · 제목→4명 복귀 · 무대 보기(YouTube) BGM pause·svg iframe·▶ 힌트·미니 숨김 · 🎬 영상 창 열기/닫기(플레이어 1개) · **두구두구→상 건네기→두구두구→부MC 수여**: 4명 전원 드럼롤 pause+currentTime 0·award.mp3 재생·재시작 상호 정지·합성 voice 0 · 관객2 🔇 재생 중 award 즉시 정지·BGM 유지·다른 3명 정상 · BGM OFF는 SFX 독립 · **NotAllowedError**: 로비 부팅 blocked·errors 0 → 첫 터치 1번 재생 · 드럼롤/수상 blocked+합성 폴백 voice 활성·calls 1 → 해제 후 실제 MP3 · **NotSupportedError**: BGM/drum/award unavailable·errors 1·합성 폴백·다음 이벤트 바로 합성 · 콘솔 0 | **38 PASS / 0 FAIL** |
+| **시각·레이아웃·입력 엣지 ×3뷰포트** (`test_local_edges.py`) | 390·768·1280 — 상단 HUD 7버튼 표시·겹침 0·뷰포트 내부 · 조이스틱 드래그 이동/1280 키보드 · 하단 도크 8감정표현+던지기 · 감정표현 8종 문구·bounce · 꽃 연타 6→1회(600ms 쿨타임)·토마토 1회·연출 소멸 · 무대 보기 캔버스·8버튼·감정표현 배지(내/원격)·2.6초 소멸 · 드링크 100→25→0% 픽셀 기준선 컵 제거·재주문 · 연단 뒤 가림(크림 픽셀 <0.12)·앞(<0.35↑)·뒤 통로 통과·받침대 차단은 회귀 · 채팅 HTML 태그/80자/공백·패널 넘침 0 · **미니 186×105 + 모달 9종(티켓·기프트·방명록·포토월·관리·온라인·상 건네기·스크린 조작·드링크)**: 뷰포트 내부·가로 넘침 0·미니 위를 모달이 덮음(클릭 투과 0) · 모달 30회 반복 열기/닫기 잔여 노드 0 · 특수문자 행사명 HUD/로비 원문·자식 0 · **빈 부문**(전체 삭제→발표 false 에러 0) · **후보 없음** 새 부문(특수문자) 추가→두구두구→상 건네기 옵션 1+직접입력 · 콘솔 0 | **99 PASS / 0 FAIL** |
+| **견고성 추가** (`test_robust_extra.py`) | localStorage 예외 차단(부팅·입장·감정표현·채팅·방명록·관리 저장·🔊/🎵 토글·온라인 방 생성) · 깨진 JSON 저장값 9종→기본값 부팅 · 타입 불일치 저장값→정규화(title "12345"·기본 awards 4·seq 0·mcUids []·announce 숫자→문자열·sfx/bgm off)·null/[] →안전 · SW `awards-v8` 만 존재·`?v=2.5` 코드+drumroll+award 캐시·bgm 미캐시 · 오프라인 재로드 부팅·입장·감정표현·화면 설정·BGM 요청 0(offline 대기) · `?room=ZZZZ-9999` 없는 방 안내 후 로컬 플레이 · `?awards=bad`/`?room=`/`?awards=`/`?room=ABC` 조용히 로컬 · `?cafe=` 생카 파라미터 무시(요청 0) · 온라인 모달 빈 코드/`!!ab`→AB 정규화/없는 방 코드 안내 · 콘솔 0 | **27 PASS / 0 FAIL** |
+| v2.4 회귀 4종 (버전 문자열만 v2.5로 갱신해 재실행) | `test_core_v25.py` 271 PASS · `test_robust_v25.py` 38 PASS · `test_online_v25.py` 90 PASS · `test_v25_features.py`(v2.4 신규 기능 회귀: award.mp3·MC 깜빡임·away presence) 83 PASS | **482 PASS / 0 FAIL** |
+| **라이브 (GitHub Pages)** (`live_verify_v25.py`) | 390·768·1280 — HTTP 200·`version 2.5`·`?v=2.5` 5태그·로드 리소스 전부 `?v=2.5`·`sw.js` `awards-v8`·SW 캐시 `online-awards-awards-v8` 만 존재(`?v=2.5` 에셋·award.mp3·drumroll.mp3 캐시·bgm.m4a 미캐시)·로비(테마 UI 없음·royal·🎵 BGM·Soon's BGM 크레딧)·`#awardAudio`·라이브 상 건네기→award.mp3 재생(4.164s·0.70·합성 voice 0)·드럼롤 중 수상→드럼롤 정지 후 재생·🔇 무음→해제 재생·콘솔 0 | **54 PASS / 0 FAIL** |
+
+**v2.5 합계: 로컬 741 PASS / 0 FAIL + 라이브 54 PASS / 0 FAIL.**
+
+#### v2.5 버그 재현 → 수정 증거
+
+| 상황 | 수정 전 (v2.4) | 수정 후 (v2.5) |
+|---|---|---|
+| 8명이 동시에 채팅 전송 | Firestore 문서에 **1건만** 남음 · 클라이언트별 1~3건(유실) | 8명 전원·문서 **8건** 합집합 수렴 |
+| 2명이 0 / 200 / 350ms 간격으로 채팅 | 문서에 1건만 남음(늦은 쪽이 덮어씀) | 모든 간격에서 2건 수렴 |
+| 옛 방 seq 2 → 새 방(seq 1)에 게스트 재입장 | 새 방 화면 무시, **옛 방 발표 화면(seq 2) 계속 표시** | 새 방 현재 화면(따뜻한 한마디 상·seq 1) 정확히 수신 |
+| 8명이 감정표현 8종 동시 | 2/7명 말풍선이 presence 스냅샷에 지워짐 | 8명 전원 나머지 7명 버블 정확 |
+
+스크린샷(`downloads/online-awards-v2-5-shots/`): `v2.5_live_map_390.png`(라이브 v2.5 맵).
+
+---
+
 ### 부사회자 스크린 깜빡임 재현·수정 증거 (`tmp/awards-v24/repro_mc_flicker.py`)
 
 같은 모의 브로커에서 수정 전 코드로 재현한 결과(모바일 390×844 MC · 클릭 간격 800ms):
@@ -395,6 +443,7 @@ Playwright(Chromium headless) 실측 — **모든 뷰포트(390×844 · 768×102
 
 ## 8. 범위 메모
 
+- **v2.5 (2026-12-30)**: 8인 실전 전수점검에서 발견한 실제 버그 3건 최소 수정 — 동시 채팅 유실 복구(최근 15초 내 원격에 없는 내 메시지 재전송 → 합집합 수렴) · 다른 방의 옛 `screenSeq` 가 새 방 화면을 막던 재입장 게스트 버그 수정(방 코드 바뀐 게스트 화면 상태 초기화) · 감정표현 fx 말풍선이 빈 presence 스냅샷에 덮이던 문제 보호(2.5초). `?v=2.5` · `CACHE_VERSION='awards-v8'` · `VERSION='2.5'`. `firestore.rules`·`online.js`·`i18n.js`·`styles.css` 무변경. 무료(0원)만 사용.
 - **v2.4 (2026-12-30)**: 🏆 상 수령(상 건네기·수상) 효과음 = 실제 MP3(`assets/award.mp3` · 4.164s · 48kHz stereo · 115,420 B · 사용자 제공 원본 그대로 · 볼륨 0.70 · 드럼롤 재생 중이면 정지 후 재생 · 실패 시 합성 팡파르 폴백 · `awards-v1_sfx` 음소거 연동) · 📱 부사회자(지정 MC) 스크린 클릭 깜빡임 근본 수정(`meta.screenSeq` 단조 증가 순서 번호 · 낡은 스냅샷이 낙관적 화면 전환을 되돌리지 않음 · `firestore.rules` 무변경) · 🖥️ PC 다른 창 사용 중 캐릭터 유지(presence `away` 플래그 · `STALE_MS` 120초 · `away` 피어 10분 · 숨김 시 away 하트비트 1회 · `presenceSeen` 로컬 시계 오차 방어 유지). `?v=2.4` · `CACHE_VERSION='awards-v7'` · `VERSION='2.4'`. `firestore.rules` 무변경. 무료(0원)만 사용.
 - **v2.3 (2026-12-30)**: 기본(로열 골드 · 레드·골드) 테마 단일 고정 — `🎨` 테마 버튼·테마 선택 UI 제거, 예전 저장값·외부 값 무시, 타 테마 CSS/i18n 정리 · 로비(첫 화면) 진입 즉시 내장 BGM 재생 시도(자동재생 허용 시 바로 · `NotAllowedError` 차단 시 콘솔 0으로 대기 → 로비 `🎵 BGM` 버튼/화면/`입장` 버튼 첫 터치 1번에 재생) · 로비 `🎵 BGM` 제어 버튼(ON/OFF + 재생 중 표시 · 맵 HUD `🎵` 과 `awards_v1_bgm` 공유 · 기기별 독립). `?v=2.3` · `CACHE_VERSION='awards-v6'` · `VERSION='2.3'`. `firestore.rules` 무변경. 무료(0원)만 사용.
 - **v2.2 (2026-12-30)**: 내장 BGM(`assets/bgm.m4a` · 반복재생 · 🎵 토글 · YouTube 연동 pause/복귀 · 출처 표기) · 🥁 두구두구 실제 드럼롤 MP3(`assets/drumroll.mp3` · 실패 시 합성 폴백) · 기본 스크린 = 행사 정보 메인 화면(`meta.screenMode` · 온라인 동기화 · 상 이름·후보·수상자 미표시) · 유튜브 미니 플레이어 생카 스타일 개편(큰 16:9 iframe + 1줄 컨트롤 바 · 접기 가시 pip). `?v=2.2` · `CACHE_VERSION='awards-v5'` · `VERSION='2.2'`. `firestore.rules` 무변경(`meta.screenMode` 는 기존 `keys.meta` 안). 무료(0원)만 사용.
